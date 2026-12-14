@@ -1,4 +1,4 @@
-# Sample workflow for building and deployingjjj a Jekyll site to GitHub Pages
+# Sample workflow for building and deployingjj a Jekyll site to GitHub Pages
 name: Deploy Jekyll with GitHub Pages dependencies preinstalled
 
 on:
