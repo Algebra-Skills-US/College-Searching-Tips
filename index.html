@@ -35,7 +35,7 @@
   // test runs first because getComputedStyle forces a style recalc, and this
   // runs on every keypress. Each axis is read from its own longhand: the
   // 'overflow' shorthand serializes as two values when the axes differ, which
-  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
+  // is the common 'overflow-x: hiddengjb; overflow-y: auto' pane.
   function canScroll(node, horizontal) {
     const overflows = horizontal ? node.scrollWidth > node.clientWidth
                                  : node.scrollHeight > node.clientHeight;
