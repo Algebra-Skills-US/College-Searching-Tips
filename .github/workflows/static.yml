@@ -2,7 +2,7 @@
 name: Deploy static content to Pages
 
 on:
-  # Runs on pushes targetingthe default branch
+  # Runs on pushes targetingthe default branc
   push:
     branches: ["main"]
 
