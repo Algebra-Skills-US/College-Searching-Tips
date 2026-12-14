@@ -1,0 +1,1577 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AdvanceWeb — Nintendo Game Boy Advance Emulator</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts: Inter & Space Grotesk & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:ital,wght@0,600;0,700;1,700&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Space Grotesk', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          aspectRatio: {
+            'gba': '3 / 2',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Custom styling for authentic GBA shell feel and smooth transitions */
+    :root {
+      --shell-primary: #5b469c;
+      --shell-dark: #433278;
+      --shell-light: #715bb8;
+      --shell-highlight: rgba(255, 255, 255, 0.14);
+      --shell-shadow: rgba(0, 0, 0, 0.45);
+      --accent-hex: #5b469c;
+    }
+
+    body {
+      background-color: #0b0d12;
+      background-image: 
+        radial-gradient(circle at 50% 0%, rgba(91, 70, 156, 0.14) 0%, transparent 55%),
+        radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+      background-size: 100% 100%, 24px 24px;
+      color: #f1f5f9;
+      overflow-x: hidden;
+    }
+
+    /* GBA Console Outer Shell */
+    .gba-shell {
+      background: linear-gradient(155deg, var(--shell-light) 0%, var(--shell-primary) 35%, var(--shell-dark) 100%);
+      box-shadow: 
+        0 25px 60px -15px rgba(0, 0, 0, 0.75),
+        inset 0 2px 3px var(--shell-highlight),
+        inset 0 -4px 10px var(--shell-shadow);
+      transition: background 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    /* Glacier translucent effect tweak */
+    .gba-shell.theme-glacier {
+      background: linear-gradient(155deg, rgba(169, 198, 222, 0.92) 0%, rgba(143, 174, 199, 0.88) 45%, rgba(112, 143, 168, 0.94) 100%);
+      backdrop-filter: blur(8px);
+    }
+
+    /* Recessed Screen Lens Bezel */
+    .gba-lens {
+      background: linear-gradient(180deg, #1b1d24 0%, #111318 100%);
+      box-shadow: 
+        inset 0 2px 8px rgba(0, 0, 0, 0.9),
+        0 1px 2px rgba(255, 255, 255, 0.18);
+    }
+
+    /* Embossed GBA Wordmark */
+    .gba-wordmark {
+      font-family: 'Space Grotesk', sans-serif;
+      letter-spacing: 0.08em;
+      background: linear-gradient(180deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0.22) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0px 1px 0px rgba(0, 0, 0, 0.65));
+    }
+
+    /* Power LED Glow */
+    .led-off {
+      background-color: #2c313a;
+      box-shadow: inset 0 1px 2px rgba(0,0,0,0.8);
+    }
+    .led-on {
+      background-color: #22c55e;
+      box-shadow: 
+        0 0 8px #22c55e,
+        0 0 16px rgba(34, 197, 94, 0.6),
+        inset 0 1px 1px rgba(255,255,255,0.8);
+    }
+
+    /* Tactile Speaker Grille Slits */
+    .speaker-slit {
+      background: rgba(0, 0, 0, 0.42);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14);
+      transform: rotate(-22deg);
+    }
+
+    /* Ensure EmulatorJS fills the 3:2 viewport cleanly */
+    #game {
+      width: 100%;
+      height: 100%;
+    }
+    #game > div {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* Custom Scrollbar for Cartridge Library */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.45);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-indigo-500 selection:text-white">
+
+  <!-- Toast Notification Banner -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-white/10 bg-[#0d1017]/85 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      
+      <!-- Brand Identity -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl flex items-center justify-center shadow-lg border border-white/15" style="background-color: var(--accent-hex);" id="brand-badge">
+          <!-- Mini GBA Cartridge / Console SVG Icon -->
+          <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="6" width="20" height="12" rx="3" />
+            <rect x="7" y="8.5" width="10" height="7" rx="1" fill="currentColor" fill-opacity="0.2" />
+            <path d="M4.5 11v2M3.5 12h2" />
+            <circle cx="19.5" cy="11.5" r="0.6" fill="currentColor" />
+            <circle cx="18.2" cy="12.8" r="0.6" fill="currentColor" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-display font-bold text-lg tracking-tight text-white leading-none">AdvanceWeb</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-white/10 text-slate-300 border border-white/10">
+              EmulatorJS Core
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-400 hidden sm:block mt-0.5">Browser-native Game Boy Advance System</p>
+        </div>
+      </div>
+
+      <!-- Right Controls: Shell Theme Picker, Controls Guide, Fullscreen, Eject -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        
+        <!-- Shell Color Swatches -->
+        <div class="hidden md:flex items-center gap-1.5 bg-white/5 px-2.5 py-1.5 rounded-xl border border-white/10" title="GBA Shell Color Theme">
+          <span class="text-[11px] font-medium text-slate-400 mr-1">Shell:</span>
+          <button onclick="setShellTheme('indigo')" data-theme-btn="indigo" aria-label="Indigo Shell"
+            class="theme-swatch w-5 h-5 rounded-full border-2 border-white shadow-sm transition-transform hover:scale-110"
+            style="background-color: #5b469c;" title="Indigo (Classic)"></button>
+          <button onclick="setShellTheme('glacier')" data-theme-btn="glacier" aria-label="Glacier Shell"
+            class="theme-swatch w-5 h-5 rounded-full border-2 border-transparent opacity-75 hover:opacity-100 shadow-sm transition-transform hover:scale-110"
+            style="background-color: #8faec7;" title="Glacier"></button>
+          <button onclick="setShellTheme('spice')" data-theme-btn="spice" aria-label="Spice Orange Shell"
+            class="theme-swatch w-5 h-5 rounded-full border-2 border-transparent opacity-75 hover:opacity-100 shadow-sm transition-transform hover:scale-110"
+            style="background-color: #e06319;" title="Spice Orange"></button>
+          <button onclick="setShellTheme('flame')" data-theme-btn="flame" aria-label="Flame Red Shell"
+            class="theme-swatch w-5 h-5 rounded-full border-2 border-transparent opacity-75 hover:opacity-100 shadow-sm transition-transform hover:scale-110"
+            style="background-color: #c92a2a;" title="Flame Red"></button>
+          <button onclick="setShellTheme('obsidian')" data-theme-btn="obsidian" aria-label="Midnight Obsidian Shell"
+            class="theme-swatch w-5 h-5 rounded-full border-2 border-transparent opacity-75 hover:opacity-100 shadow-sm transition-transform hover:scale-110"
+            style="background-color: #25262b;" title="Midnight Obsidian"></button>
+        </div>
+
+        <!-- Mobile Shell Selector Dropdown -->
+        <select id="mobile-theme-select" onchange="setShellTheme(this.value)" aria-label="Select Shell Color"
+          class="md:hidden bg-white/5 text-slate-200 text-xs rounded-xl px-2.5 py-2 border border-white/10 focus:outline-none">
+          <option value="indigo" class="bg-slate-900">Indigo</option>
+          <option value="glacier" class="bg-slate-900">Glacier</option>
+          <option value="spice" class="bg-slate-900">Spice Orange</option>
+          <option value="flame" class="bg-slate-900">Flame Red</option>
+          <option value="obsidian" class="bg-slate-900">Obsidian</option>
+        </select>
+
+        <!-- Download GitHub Pages Ready index.html Button -->
+        <button onclick="downloadStandaloneHTML()"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/30 transition active:scale-95"
+          title="Download index.html ready to upload to GitHub Pages">
+          <svg class="w-4 h-4 text-emerald-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span class="hidden sm:inline">Download index.html</span>
+        </button>
+
+        <!-- Controls Guide Button -->
+        <button onclick="toggleControlsModal(true)"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition active:scale-95">
+          <svg class="w-4 h-4 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="6" width="20" height="12" rx="3" />
+            <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
+          </svg>
+          <span class="hidden sm:inline">Controls</span>
+        </button>
+
+        <!-- Fullscreen Screen Button -->
+        <button onclick="toggleConsoleFullscreen()" id="fullscreen-btn"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition active:scale-95"
+          title="Toggle Fullscreen Display">
+          <svg class="w-4 h-4 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+          </svg>
+          <span class="hidden lg:inline">Fullscreen</span>
+        </button>
+
+        <!-- Eject Cartridge Button (Visible when a game is loaded) -->
+        <button onclick="ejectCartridge()" id="eject-btn"
+          class="hidden items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/40 shadow-sm transition active:scale-95">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7M5 19h14" />
+          </svg>
+          <span>Eject<span class="hidden sm:inline"> Cartridge</span></span>
+        </button>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+    
+    <!-- Left / Primary Column: Authentic GBA Console Bezel -->
+    <section class="lg:col-span-8 flex flex-col items-center">
+      
+      <!-- GBA Outer Shell -->
+      <div id="gba-shell" class="gba-shell w-full rounded-[2rem] sm:rounded-[2.75rem] p-4 sm:p-7 md:p-8 relative select-none border border-white/15">
+        
+        <!-- Top Subtle Shoulder Accent Line -->
+        <div class="flex items-center justify-between px-3 mb-2.5 sm:mb-3 text-[10px] font-mono uppercase tracking-widest text-white/50">
+          <span class="flex items-center gap-1.5">
+            <span class="inline-block w-1.5 h-1.5 rounded-full bg-white/30"></span>
+            L-TRIGGER [Q]
+          </span>
+          <span id="active-cart-label" class="truncate max-w-[180px] sm:max-w-xs text-white/75 font-semibold">
+            NO CARTRIDGE INSERTED
+          </span>
+          <span class="flex items-center gap-1.5">
+            R-TRIGGER [W]
+            <span class="inline-block w-1.5 h-1.5 rounded-full bg-white/30"></span>
+          </span>
+        </div>
+
+        <!-- Dark Screen Lens Bezel -->
+        <div id="gba-lens-container" class="gba-lens rounded-2xl sm:rounded-3xl p-3 sm:p-5 md:p-6 border border-white/10">
+          <div class="flex items-center gap-3 sm:gap-5">
+            
+            <!-- Left Side: Power LED Indicator -->
+            <div class="hidden sm:flex flex-col items-center justify-center gap-1.5 w-8 shrink-0">
+              <div id="power-led" class="w-2.5 h-2.5 rounded-full led-off transition-all duration-500"></div>
+              <span class="text-[9px] font-display font-bold tracking-wider text-slate-400 uppercase">Power</span>
+            </div>
+
+            <!-- Center: 3:2 Aspect Ratio Screen Viewport -->
+            <div class="relative w-full aspect-gba bg-[#090a0f] rounded-lg sm:rounded-xl overflow-hidden shadow-inner ring-1 ring-white/10">
+              
+              <!-- EmulatorJS Mount Target -->
+              <div id="game" class="w-full h-full"></div>
+
+              <!-- Sandbox / CDN Diagnostic Overlay (Shown if embedded preview iframe blocks external WASM cores) -->
+              <div id="sandbox-error-overlay"
+                class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center p-4 sm:p-6 text-center bg-[#0c0f17]/95 backdrop-blur-md">
+                <div class="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-300 mb-3">
+                  <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                </div>
+                <h3 class="font-display font-bold text-sm sm:text-lg text-white">
+                  Preview Sandbox Blocked External Core Download
+                </h3>
+                <p id="sandbox-error-detail" class="text-xs text-slate-300 max-w-md mt-1.5 leading-relaxed">
+                  This embedded preview iframe restricts cross-origin core downloads. Download <span class="font-mono text-emerald-300">index.html</span> and host it on <strong>GitHub Pages</strong> (or a local HTTP server) to play at full speed.
+                </p>
+                <div class="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <button onclick="downloadStandaloneHTML()"
+                    class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg transition active:scale-95 flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    Download index.html
+                  </button>
+                  <button onclick="ejectCartridge()"
+                    class="px-3.5 py-2 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/15 text-slate-200 border border-white/10 transition">
+                    Return to Cartridge Slot
+                  </button>
+                </div>
+                <p class="mt-3 text-[11px] text-slate-400 max-w-sm">
+                  Upload <span class="font-mono text-slate-200">index.html</span> to your GitHub repository root and enable <strong>Settings &rarr; Pages</strong>.
+                </p>
+              </div>
+
+              <!-- Idle Dropzone Overlay (Shown when no cartridge is running) -->
+              <div id="dropzone-overlay"
+                class="absolute inset-0 z-10 flex flex-col items-center justify-center p-4 sm:p-8 text-center bg-gradient-to-b from-[#12151f] to-[#0a0c12] transition-colors cursor-pointer group">
+                
+                <!-- Decorative Pixel Grid Background inside screen -->
+                <div class="w-full h-full border-2 border-dashed border-slate-700/80 group-hover:border-indigo-400/80 rounded-xl flex flex-col items-center justify-center p-4 sm:p-6 transition-all bg-white/[0.01] group-hover:bg-indigo-500/[0.04]">
+                  
+                  <!-- Cartridge Insert Icon -->
+                  <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-3 sm:mb-4 group-hover:scale-105 transition-transform shadow-lg">
+                    <svg class="w-6 h-6 sm:w-7 sm:h-7 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                  </div>
+
+                  <h2 class="font-display font-bold text-base sm:text-xl text-white tracking-tight">
+                    Insert GBA Game Cartridge
+                  </h2>
+                  <p class="text-xs sm:text-sm text-slate-400 max-w-md mt-1.5 leading-relaxed">
+                    Drag & drop a <span class="font-mono text-slate-200 bg-white/10 px-1.5 py-0.5 rounded">.gba</span> or <span class="font-mono text-slate-200 bg-white/10 px-1.5 py-0.5 rounded">.zip</span> ROM file here, or click to browse your device.
+                  </p>
+
+                  <div class="mt-4 sm:mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <span class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-md transition group-hover:brightness-110"
+                      style="background-color: var(--accent-hex);" id="dropzone-cta-btn">
+                      Select ROM File
+                    </span>
+                  </div>
+
+                  <p class="mt-4 text-[11px] text-slate-500 max-w-sm">
+                    100% client-side WebAssembly emulation. Your ROMs stay privately in your browser.
+                  </p>
+                </div>
+
+                <!-- Hidden File Input -->
+                <input type="file" id="rom-file-input" accept=".gba,.zip" class="hidden" />
+              </div>
+
+            </div>
+
+            <!-- Right Spacer for Visual Symmetry on Desktop -->
+            <div class="hidden sm:block w-8 shrink-0"></div>
+          </div>
+
+          <!-- Bottom Lens Wordmark: GAME BOY ADVANCE -->
+          <div class="mt-3 sm:mt-4 flex items-center justify-center gap-2">
+            <!-- Mobile Power LED -->
+            <div id="power-led-mobile" class="sm:hidden w-2 h-2 rounded-full led-off"></div>
+            <span class="gba-wordmark font-bold text-sm sm:text-lg md:text-xl italic tracking-wider select-none">
+              GAME BOY ADVANCE
+            </span>
+          </div>
+        </div>
+
+        <!-- Bottom Console Chin: Tactile Details & Speaker Grille -->
+        <div class="mt-3.5 sm:mt-5 px-3 sm:px-6 flex items-center justify-between">
+          
+          <!-- Decorative Tactile Pill Badges (Select / Start Hints) -->
+          <div class="flex items-center gap-3">
+            <div class="flex flex-col items-center gap-1">
+              <div class="w-7 h-2 rounded-full bg-black/35 border-b border-white/15"></div>
+              <span class="text-[9px] font-mono font-semibold text-white/45 tracking-wider">SELECT</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <div class="w-7 h-2 rounded-full bg-black/35 border-b border-white/15"></div>
+              <span class="text-[9px] font-mono font-semibold text-white/45 tracking-wider">START</span>
+            </div>
+          </div>
+
+          <!-- Center Status Pill -->
+          <div class="hidden sm:flex items-center gap-2 px-3 py-1 rounded-full bg-black/25 border border-white/10 text-[11px] text-white/75">
+            <span id="status-dot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+            <span id="console-status-text">Standby — Ready for Cartridge</span>
+          </div>
+
+          <!-- Right Decorative Speaker Grille -->
+          <div class="flex items-center gap-1.5" aria-hidden="true">
+            <span class="speaker-slit w-1 h-4 rounded-full"></span>
+            <span class="speaker-slit w-1 h-4 rounded-full"></span>
+            <span class="speaker-slit w-1 h-4 rounded-full"></span>
+            <span class="speaker-slit w-1 h-4 rounded-full"></span>
+            <span class="speaker-slit w-1 h-4 rounded-full"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hover Toolbar Hint Banner -->
+      <div class="w-full mt-4 px-4 py-3 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-400">
+        <div class="flex items-center gap-2">
+          <span class="text-indigo-400 font-semibold">Pro Tip:</span>
+          <span>Hover or tap inside the game screen during play to access EmulatorJS's built-in menu for <strong>Save/Load States</strong>, <strong>Fast Forward</strong>, <strong>CRT Shaders</strong>, and <strong>Gamepad Remapping</strong>.</span>
+        </div>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 shrink-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          GitHub Pages Ready
+        </span>
+      </div>
+    </section>
+
+    <!-- Right Column: Local Cartridge Library & BIOS Settings -->
+    <aside class="lg:col-span-4 flex flex-col gap-5">
+      
+      <!-- My Cartridge Library Card -->
+      <div class="rounded-3xl bg-[#11141d] border border-white/10 p-5 shadow-xl">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="font-display font-bold text-base text-white flex items-center gap-2">
+              <svg class="w-4 h-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+              </svg>
+              My Cartridge Library
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">Saved locally in browser IndexedDB</p>
+          </div>
+          
+          <button onclick="document.getElementById('rom-file-input').click()"
+            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/10 transition active:scale-95">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            Add ROM
+          </button>
+        </div>
+
+        <!-- Cartridge List Container -->
+        <div id="library-list" class="space-y-2.5 max-h-[360px] overflow-y-auto pr-1">
+          <!-- Dynamically populated via IndexedDB -->
+          <div class="text-center py-8 px-4 rounded-2xl border border-dashed border-white/10 bg-white/[0.01]">
+            <p class="text-xs font-medium text-slate-300">Your cartridge shelf is empty</p>
+            <p class="text-[11px] text-slate-500 mt-1">
+              No games are pre-installed. Load a <span class="font-mono">.gba</span> or <span class="font-mono">.zip</span> file to play and save it here automatically.
+            </p>
+          </div>
+        </div>
+
+        <!-- Privacy & Legal Disclaimer Footer -->
+        <div class="mt-4 pt-3.5 border-t border-white/10 flex items-start gap-2 text-[11px] text-slate-400 leading-relaxed">
+          <svg class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+          </svg>
+          <span>
+            No games are bundled. All ROM files are processed 100% locally on your device via WebAssembly and are never uploaded to any server.
+          </span>
+        </div>
+      </div>
+
+      <!-- Collapsible BIOS & System Settings Drawer -->
+      <div class="rounded-3xl bg-[#11141d] border border-white/10 overflow-hidden shadow-xl">
+        <button onclick="toggleBiosDrawer()" id="bios-drawer-toggle"
+          class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-white/[0.02] transition">
+          <div class="flex items-center gap-2.5">
+            <svg class="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <div>
+              <h3 class="font-display font-bold text-sm text-white">BIOS & System Settings</h3>
+              <p id="bios-status-subtitle" class="text-[11px] text-slate-400">Using built-in HLE BIOS (Optional)</p>
+            </div>
+          </div>
+          <svg id="bios-chevron" class="w-4 h-4 text-slate-400 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+
+        <div id="bios-drawer-content" class="hidden px-5 pb-5 pt-1 border-t border-white/10 space-y-3.5">
+          <p class="text-xs text-slate-400 leading-relaxed">
+            EmulatorJS includes built-in High-Level Emulation (HLE) BIOS support, so most games boot immediately without extra files. If you want the authentic GBA boot chime or maximum accuracy, you may optionally load your own <span class="font-mono text-slate-200">gba_bios.bin</span>.
+          </p>
+
+          <div class="p-3 rounded-2xl bg-black/30 border border-white/10 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-slate-200 truncate" id="bios-filename-display">No custom BIOS loaded</div>
+              <div class="text-[10px] text-slate-500" id="bios-size-display">Built-in HLE active</div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="document.getElementById('bios-file-input').click()"
+                class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/15 text-white transition">
+                Upload BIOS
+              </button>
+              <button onclick="clearCustomBios()" id="clear-bios-btn"
+                class="hidden px-2.5 py-1.5 rounded-xl text-xs font-medium bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 transition">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <input type="file" id="bios-file-input" accept=".bin" class="hidden" />
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- Controls Reference Modal -->
+  <div id="controls-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="w-full max-w-lg rounded-3xl bg-[#131722] border border-white/15 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div class="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="6" width="20" height="12" rx="3" />
+              <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
+            </svg>
+          </div>
+          <h3 class="font-display font-bold text-base text-white">Default GBA Controls & Shortcuts</h3>
+        </div>
+        <button onclick="toggleControlsModal(false)" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-5">
+        <!-- Keybindings Grid -->
+        <div class="grid grid-cols-2 gap-2.5 text-xs">
+          <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/10">
+            <span class="text-slate-400 font-medium">D-Pad</span>
+            <kbd class="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 font-mono border border-white/10">Arrow Keys</kbd>
+          </div>
+          <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/10">
+            <span class="text-slate-400 font-medium">A Button</span>
+            <kbd class="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 font-mono border border-white/10">X</kbd>
+          </div>
+          <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/10">
+            <span class="text-slate-400 font-medium">B Button</span>
+            <kbd class="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 font-mono border border-white/10">Z</kbd>
+          </div>
+          <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/10">
+            <span class="text-slate-400 font-medium">L / R Bumpers</span>
+            <div class="flex gap-1">
+              <kbd class="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 font-mono border border-white/10">Q</kbd>
+              <kbd class="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 font-mono border border-white/10">W</kbd>
+            </div>
+          </div>
+          <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/10">
+            <span class="text-slate-400 font-medium">Start</span>
+            <kbd class="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 font-mono border border-white/10">Enter</kbd>
+          </div>
+          <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/10">
+            <span class="text-slate-400 font-medium">Select</span>
+            <kbd class="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 font-mono border border-white/10">Shift</kbd>
+          </div>
+        </div>
+
+        <!-- EmulatorJS Built-in Toolbar Info Box -->
+        <div class="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 space-y-2">
+          <h4 class="text-xs font-semibold text-indigo-300 flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            EmulatorJS In-Game Overlay & USB/Bluetooth Gamepads
+          </h4>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Move your cursor over the bottom of the GBA screen during gameplay to reveal the <strong>EmulatorJS Toolbar</strong>. From there you can:
+          </p>
+          <ul class="text-xs text-slate-400 space-y-1 list-disc list-inside">
+            <li>Save & Load instant save states (<span class="text-slate-200">.state</span>)</li>
+            <li>Toggle Fast Forward speed & Audio Mute</li>
+            <li>Apply LCD grid / CRT shaders</li>
+            <li>Remap keyboard keys or connect Xbox / PlayStation / Switch controllers</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 bg-white/[0.02] border-t border-white/10 flex justify-end">
+        <button onclick="toggleControlsModal(false)"
+          class="px-4 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white transition">
+          Got it
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * AdvanceWeb — Nintendo Game Boy Advance Emulator powered by EmulatorJS
+     * Single-file architecture featuring:
+     * 1. IndexedDB persistence for user ROM cartridges (.gba / .zip) and optional gba_bios.bin
+     * 2. Clean session management via sessionStorage so switching ROMs never leaves stale WASM/Audio contexts
+     * 3. Dynamic EmulatorJS loader injection with GBA core configuration
+     * 4. Authentic GBA shell themes and responsive 3:2 console bezel
+     */
+
+    // =========================================================================
+    // 1. GBA SHELL COLOR THEMES
+    // =========================================================================
+    const THEME_STORAGE_KEY = 'advanceweb_shell_theme';
+    const SHELL_THEMES = {
+      indigo: {
+        name: 'Indigo',
+        primary: '#5b469c',
+        dark: '#433278',
+        light: '#715bb8',
+        accent: '#5b469c'
+      },
+      glacier: {
+        name: 'Glacier',
+        primary: '#8faec7',
+        dark: '#708fa8',
+        light: '#a9c6de',
+        accent: '#6f97b8'
+      },
+      spice: {
+        name: 'Spice Orange',
+        primary: '#e06319',
+        dark: '#b54c0e',
+        light: '#f27d38',
+        accent: '#e06319'
+      },
+      flame: {
+        name: 'Flame Red',
+        primary: '#c92a2a',
+        dark: '#9c1c1c',
+        light: '#e04343',
+        accent: '#c92a2a'
+      },
+      obsidian: {
+        name: 'Midnight Obsidian',
+        primary: '#25262b',
+        dark: '#17181c',
+        light: '#383a42',
+        accent: '#4f5463'
+      }
+    };
+
+    let currentThemeKey = 'indigo';
+    try {
+      const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+      if (savedTheme && SHELL_THEMES[savedTheme]) {
+        currentThemeKey = savedTheme;
+      }
+    } catch (_) {}
+
+    function setShellTheme(themeKey) {
+      const theme = SHELL_THEMES[themeKey] || SHELL_THEMES.indigo;
+      currentThemeKey = SHELL_THEMES[themeKey] ? themeKey : 'indigo';
+
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, currentThemeKey);
+      } catch (_) {}
+
+      const root = document.documentElement;
+      root.style.setProperty('--shell-primary', theme.primary);
+      root.style.setProperty('--shell-dark', theme.dark);
+      root.style.setProperty('--shell-light', theme.light);
+      root.style.setProperty('--accent-hex', theme.accent);
+
+      const shellEl = document.getElementById('gba-shell');
+      if (shellEl) {
+        shellEl.classList.toggle('theme-glacier', currentThemeKey === 'glacier');
+      }
+
+      document.querySelectorAll('[data-theme-btn]').forEach(btn => {
+        const isActive = btn.getAttribute('data-theme-btn') === currentThemeKey;
+        btn.classList.toggle('border-white', isActive);
+        btn.classList.toggle('border-transparent', !isActive);
+        btn.classList.toggle('opacity-75', !isActive);
+      });
+
+      const mobileSelect = document.getElementById('mobile-theme-select');
+      if (mobileSelect && mobileSelect.value !== currentThemeKey) {
+        mobileSelect.value = currentThemeKey;
+      }
+
+      window.EJS_color = theme.accent;
+    }
+
+    // =========================================================================
+    // 2. INDEXEDDB CARTRIDGE & BIOS PERSISTENCE (WITH IN-MEMORY FALLBACK)
+    // =========================================================================
+    const DB_NAME = 'AdvanceWebGBA_DB';
+    const DB_VERSION = 1;
+    const STORE_ROMS = 'roms';
+    const STORE_BIOS = 'bios';
+
+    const memoryRomsStore = new Map();
+    let memoryBiosRecord = null;
+
+    function openAdvanceDB() {
+      return new Promise((resolve) => {
+        if (typeof indexedDB === 'undefined') {
+          resolve(null);
+          return;
+        }
+        try {
+          const request = indexedDB.open(DB_NAME, DB_VERSION);
+          request.onupgradeneeded = (event) => {
+            const db = event.target.result;
+            if (!db.objectStoreNames.contains(STORE_ROMS)) {
+              db.createObjectStore(STORE_ROMS, { keyPath: 'id' });
+            }
+            if (!db.objectStoreNames.contains(STORE_BIOS)) {
+              db.createObjectStore(STORE_BIOS, { keyPath: 'key' });
+            }
+          };
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    function createSafeRomId(fileName, fileSize) {
+      let hash = 2166136261;
+      const input = `${fileName}_${fileSize}`;
+      for (let i = 0; i < input.length; i++) {
+        hash ^= input.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      return `rom_${(hash >>> 0).toString(16)}_${fileSize}`;
+    }
+
+    async function saveRomToDB(file) {
+      const arrayBuffer = await file.arrayBuffer();
+      const id = createSafeRomId(file.name, file.size);
+      const cleanTitle = file.name.replace(/\.(gba|zip)$/i, '');
+      const record = {
+        id,
+        title: cleanTitle,
+        fileName: file.name,
+        size: file.size,
+        data: arrayBuffer,
+        addedAt: Date.now(),
+        lastPlayed: Date.now()
+      };
+
+      memoryRomsStore.set(id, record);
+
+      const db = await openAdvanceDB();
+      if (!db) return record;
+
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_ROMS, 'readwrite');
+          tx.objectStore(STORE_ROMS).put(record);
+          tx.oncomplete = () => resolve(record);
+          tx.onerror = () => resolve(record);
+        } catch (_) {
+          resolve(record);
+        }
+      });
+    }
+
+    async function getAllRomsFromDB() {
+      const db = await openAdvanceDB();
+      if (!db) {
+        return Array.from(memoryRomsStore.values()).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+      }
+
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_ROMS, 'readonly');
+          const req = tx.objectStore(STORE_ROMS).getAll();
+          req.onsuccess = () => {
+            const items = req.result || [];
+            items.forEach(item => memoryRomsStore.set(item.id, item));
+            items.sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+            resolve(items);
+          };
+          req.onerror = () => {
+            resolve(Array.from(memoryRomsStore.values()).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0)));
+          };
+        } catch (_) {
+          resolve(Array.from(memoryRomsStore.values()).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0)));
+        }
+      });
+    }
+
+    async function getRomById(romId) {
+      if (memoryRomsStore.has(romId)) {
+        return memoryRomsStore.get(romId);
+      }
+
+      const db = await openAdvanceDB();
+      if (!db) return null;
+
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_ROMS, 'readonly');
+          const req = tx.objectStore(STORE_ROMS).get(romId);
+          req.onsuccess = () => {
+            if (req.result) memoryRomsStore.set(romId, req.result);
+            resolve(req.result || null);
+          };
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    async function updateRomLastPlayed(romId) {
+      const existing = await getRomById(romId);
+      if (!existing) return;
+      existing.lastPlayed = Date.now();
+      memoryRomsStore.set(romId, existing);
+
+      const db = await openAdvanceDB();
+      if (!db) return;
+
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_ROMS, 'readwrite');
+          tx.objectStore(STORE_ROMS).put(existing);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (_) {
+          resolve();
+        }
+      });
+    }
+
+    async function deleteRomFromDB(romId) {
+      memoryRomsStore.delete(romId);
+
+      const db = await openAdvanceDB();
+      if (!db) return;
+
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_ROMS, 'readwrite');
+          tx.objectStore(STORE_ROMS).delete(romId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (_) {
+          resolve();
+        }
+      });
+    }
+
+    async function saveBiosToDB(file) {
+      const arrayBuffer = await file.arrayBuffer();
+      const record = {
+        key: 'gba_bios',
+        fileName: file.name,
+        size: file.size,
+        data: arrayBuffer,
+        updatedAt: Date.now()
+      };
+      memoryBiosRecord = record;
+
+      const db = await openAdvanceDB();
+      if (!db) return record;
+
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_BIOS, 'readwrite');
+          tx.objectStore(STORE_BIOS).put(record);
+          tx.oncomplete = () => resolve(record);
+          tx.onerror = () => resolve(record);
+        } catch (_) {
+          resolve(record);
+        }
+      });
+    }
+
+    async function getBiosFromDB() {
+      if (memoryBiosRecord) return memoryBiosRecord;
+
+      const db = await openAdvanceDB();
+      if (!db) return null;
+
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_BIOS, 'readonly');
+          const req = tx.objectStore(STORE_BIOS).get('gba_bios');
+          req.onsuccess = () => {
+            if (req.result) memoryBiosRecord = req.result;
+            resolve(req.result || null);
+          };
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    async function deleteBiosFromDB() {
+      memoryBiosRecord = null;
+
+      const db = await openAdvanceDB();
+      if (!db) return;
+
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_BIOS, 'readwrite');
+          tx.objectStore(STORE_BIOS).delete('gba_bios');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (_) {
+          resolve();
+        }
+      });
+    }
+
+    // =========================================================================
+    // 3. EMULATORJS LAUNCHER & CLEAN SESSION MANAGEMENT (GITHUB PAGES READY)
+    // =========================================================================
+    const SESSION_ACTIVE_ROM_KEY = 'advanceweb_active_rom_id';
+    const EMULATORJS_CDNS = [
+      'https://cdn.emulatorjs.org/stable/data/',
+      'https://cdn.emulatorjs.org/latest/data/',
+      'https://cdn.jsdelivr.net/gh/EmulatorJS/EmulatorJS@latest/data/'
+    ];
+    let isEmulatorRunning = false;
+    let activeRomId = null;
+    let activeObjectUrls = [];
+    let bootWatchdogTimer = null;
+
+    /**
+     * Generates a deterministic 32-bit positive integer ID from a string
+     * so each game has isolated battery saves (SRAM) & states on GitHub Pages.
+     */
+    function computeNumericGameId(str) {
+      let hash = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        hash ^= str.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      return (hash >>> 0) || 1;
+    }
+
+    /**
+     * Validates binary ROM signatures before mounting EmulatorJS so corrupted files,
+     * HTML pages, or unsupported .rar archives produce clear diagnostics instead of
+     * a generic "Can't open the game" failure.
+     */
+    function inspectRomBuffer(arrayBuffer, originalFileName) {
+      if (!arrayBuffer || arrayBuffer.byteLength < 64) {
+        return { valid: false, error: 'The selected file is empty or too small to be a valid GBA ROM.' };
+      }
+
+      const header = new Uint8Array(arrayBuffer.slice(0, 64));
+
+      // Check for RAR archive signature ("Rar!")
+      if (header[0] === 0x52 && header[1] === 0x61 && header[2] === 0x72 && header[3] === 0x21) {
+        return { valid: false, error: 'RAR archives are not supported. Extract the .gba file first and load it directly.' };
+      }
+
+      // Check for accidentally saved HTML webpages
+      const asciiStart = String.fromCharCode(...header).trimStart().toLowerCase();
+      if (asciiStart.startsWith('<!doctype') || asciiStart.startsWith('<html')) {
+        return { valid: false, error: 'This file is an HTML webpage, not a binary GBA ROM or ZIP archive.' };
+      }
+
+      const baseName = (originalFileName || 'Game').replace(/\.(gba|zip|7z)$/i, '');
+      // Detect ZIP archive signature ("PK\x03\x04")
+      const isZip = header[0] === 0x50 && header[1] === 0x4B && header[2] === 0x03 && header[3] === 0x04;
+      const normalizedFileName = `${baseName}${isZip ? '.zip' : '.gba'}`;
+
+      return {
+        valid: true,
+        normalizedFileName,
+        cleanTitle: baseName,
+        isZip
+      };
+    }
+
+    /**
+     * Creates a tracked Blob URL for binary ROM or BIOS buffers.
+     * Using native Blob URLs avoids base64 memory bloat and works cleanly on
+     * GitHub Pages (https://<user>.github.io/<repo>/).
+     */
+    function createTrackedBlobUrl(arrayBuffer, mimeType = 'application/octet-stream') {
+      const blob = new Blob([arrayBuffer], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      activeObjectUrls.push(url);
+      return url;
+    }
+
+    function revokeAllTrackedBlobUrls() {
+      activeObjectUrls.forEach(url => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch (_) {}
+      });
+      activeObjectUrls = [];
+    }
+
+    window.addEventListener('beforeunload', revokeAllTrackedBlobUrls);
+
+    /**
+     * Probes official EmulatorJS CDN endpoints and jsDelivr GitHub mirror,
+     * returning the first reachable HTTPS base path.
+     */
+    async function resolveReachableEmulatorCDN() {
+      for (const baseUrl of EMULATORJS_CDNS) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 5000);
+          const response = await fetch(`${baseUrl}version.json`, {
+            method: 'GET',
+            mode: 'cors',
+            cache: 'no-store',
+            signal: controller.signal
+          });
+          clearTimeout(timeoutId);
+          if (response.ok) {
+            return baseUrl;
+          }
+        } catch (err) {
+          // Try next CDN mirror
+        }
+      }
+      return null;
+    }
+
+    /**
+     * Displays the helpful diagnostic overlay when an embedded preview iframe
+     * blocks cross-origin CDN core downloads or Web Workers.
+     */
+    function showSandboxDiagnostic(reasonText) {
+      if (bootWatchdogTimer) {
+        clearInterval(bootWatchdogTimer);
+        bootWatchdogTimer = null;
+      }
+      const overlay = document.getElementById('sandbox-error-overlay');
+      const detailEl = document.getElementById('sandbox-error-detail');
+      if (reasonText && detailEl) {
+        detailEl.innerHTML = reasonText;
+      }
+      if (overlay) {
+        overlay.classList.remove('hidden');
+      }
+      document.getElementById('status-dot').classList.remove('bg-emerald-400', 'animate-pulse');
+      document.getElementById('status-dot').classList.add('bg-amber-400');
+      document.getElementById('console-status-text').textContent = 'Preview Blocked — Host index.html on GitHub Pages';
+    }
+
+    /**
+     * Exports the current self-contained HTML application as `index.html`,
+     * ready to commit directly to a GitHub Pages repository.
+     */
+    function downloadStandaloneHTML() {
+      try {
+        const docClone = document.documentElement.cloneNode(true);
+        const gameDiv = docClone.querySelector('#game');
+        if (gameDiv) gameDiv.innerHTML = '';
+        const dropzone = docClone.querySelector('#dropzone-overlay');
+        if (dropzone) dropzone.classList.remove('hidden');
+        const sandboxOverlay = docClone.querySelector('#sandbox-error-overlay');
+        if (sandboxOverlay) sandboxOverlay.classList.add('hidden');
+        const ejectBtn = docClone.querySelector('#eject-btn');
+        if (ejectBtn) {
+          ejectBtn.classList.add('hidden');
+          ejectBtn.classList.remove('inline-flex');
+        }
+        docClone.querySelectorAll('script[src*="emulatorjs"], script[src*="jsdelivr"]').forEach(s => s.remove());
+
+        const htmlString = '<!DOCTYPE html>\n' + docClone.outerHTML;
+        const blob = new Blob([htmlString], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'index.html';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+
+        showToast('Downloaded index.html! Upload it to your GitHub Pages repo.', 'success');
+      } catch (err) {
+        console.error('Export error:', err);
+        showToast('Could not export index.html file.', 'error');
+      }
+    }
+
+    /**
+     * Requests launching a ROM cartridge.
+     * Reloads cleanly via sessionStorage if a core is already running so
+     * WebAssembly memory and AudioContext initialize cleanly.
+     */
+    async function requestLaunchRom(romId) {
+      if (isEmulatorRunning) {
+        sessionStorage.setItem(SESSION_ACTIVE_ROM_KEY, romId);
+        window.location.reload();
+        return;
+      }
+
+      const record = await getRomById(romId);
+      if (!record) {
+        showToast('Cartridge not found in local library.', 'error');
+        return;
+      }
+
+      await updateRomLastPlayed(romId);
+      sessionStorage.setItem(SESSION_ACTIVE_ROM_KEY, romId);
+      await bootEmulatorWithRecord(record);
+      await renderCartridgeLibrary();
+    }
+
+    /**
+     * Ejects the active cartridge by clearing sessionStorage and reloading cleanly.
+     */
+    function ejectCartridge() {
+      revokeAllTrackedBlobUrls();
+      sessionStorage.removeItem(SESSION_ACTIVE_ROM_KEY);
+      window.location.reload();
+    }
+
+    /**
+     * Configures global EmulatorJS parameters and dynamically injects loader.js
+     */
+    async function bootEmulatorWithRecord(romRecord) {
+      try {
+        // Validate binary ROM signature before starting EmulatorJS
+        const inspection = inspectRomBuffer(romRecord.data, romRecord.fileName);
+        if (!inspection.valid) {
+          sessionStorage.removeItem(SESSION_ACTIVE_ROM_KEY);
+          showToast(inspection.error, 'error');
+          return;
+        }
+
+        isEmulatorRunning = true;
+        activeRomId = romRecord.id;
+
+        const theme = SHELL_THEMES[currentThemeKey] || SHELL_THEMES.indigo;
+
+        // Update UI states before loading core
+        document.getElementById('dropzone-overlay').classList.add('hidden');
+        document.getElementById('sandbox-error-overlay').classList.add('hidden');
+        document.getElementById('eject-btn').classList.remove('hidden');
+        document.getElementById('eject-btn').classList.add('inline-flex');
+
+        document.getElementById('power-led').classList.remove('led-off');
+        document.getElementById('power-led').classList.add('led-on');
+        document.getElementById('power-led-mobile').classList.remove('led-off');
+        document.getElementById('power-led-mobile').classList.add('led-on');
+
+        document.getElementById('active-cart-label').textContent = inspection.cleanTitle.toUpperCase();
+        document.getElementById('status-dot').classList.remove('bg-slate-400', 'bg-amber-400');
+        document.getElementById('status-dot').classList.add('bg-emerald-400', 'animate-pulse');
+        document.getElementById('console-status-text').textContent = `Connecting to Core CDN: ${inspection.cleanTitle}...`;
+
+        // 1. Resolve reachable EmulatorJS CDN (official CDN or jsDelivr GitHub mirror)
+        const reachableCdn = (await resolveReachableEmulatorCDN()) || EMULATORJS_CDNS[0];
+        if (!reachableCdn) {
+          showSandboxDiagnostic(
+            'Unable to reach <span class="font-mono text-amber-200">cdn.emulatorjs.org</span> or <span class="font-mono text-amber-200">cdn.jsdelivr.net</span>. If you are viewing this in a restricted preview iframe, download <span class="font-mono text-emerald-300">index.html</span> and open it on GitHub Pages.'
+          );
+          return;
+        }
+
+        // 2. Create native Blob URLs for ROM and optional BIOS
+        revokeAllTrackedBlobUrls();
+        const gameBlobUrl = createTrackedBlobUrl(romRecord.data, 'application/octet-stream');
+
+        const biosRecord = await getBiosFromDB();
+        let biosBlobUrl = null;
+        if (biosRecord && biosRecord.data) {
+          biosBlobUrl = createTrackedBlobUrl(biosRecord.data, 'application/octet-stream');
+        }
+
+        // 3. Configure EmulatorJS globals specifically tuned for GitHub Pages:
+        //    - EJS_threads = false (GitHub Pages does not send COOP/COEP headers for SharedArrayBuffer)
+        //    - EJS_gameName preserves .gba or .zip extension so EmulatorJS knows how to unpack/boot
+        //    - EJS_gameID isolates save states & SRAM battery saves per ROM on *.github.io
+        window.EJS_player = '#game';
+        window.EJS_core = 'gba';
+        window.EJS_pathtodata = reachableCdn;
+        window.EJS_gameUrl = gameBlobUrl;
+        window.EJS_gameName = inspection.normalizedFileName;
+        window.EJS_gameID = computeNumericGameId(romRecord.id);
+        window.EJS_color = theme.accent;
+        window.EJS_startOnLoaded = true;
+        window.EJS_threads = false;
+        window.EJS_CacheLimit = 0;
+
+        if (biosBlobUrl) {
+          window.EJS_biosUrl = biosBlobUrl;
+        }
+
+        document.getElementById('console-status-text').textContent = `Running: ${inspection.cleanTitle}`;
+
+        // 4. Watch for sandboxed iframe blocks if opened inside an embedded preview
+        const gameContainer = document.getElementById('game');
+        let watchdogChecks = 0;
+        bootWatchdogTimer = setInterval(() => {
+          watchdogChecks++;
+          const textContent = (gameContainer.innerText || '').toLowerCase();
+          if (textContent.includes('check your internet connection') || textContent.includes('network error')) {
+            showSandboxDiagnostic(
+              'This embedded preview iframe blocked EmulatorJS from loading its WebAssembly core. Upload <span class="font-mono text-emerald-300">index.html</span> to <strong>GitHub Pages</strong> to run without iframe restrictions.'
+            );
+          } else if (gameContainer.querySelector('canvas') || watchdogChecks > 40) {
+            clearInterval(bootWatchdogTimer);
+            bootWatchdogTimer = null;
+          }
+        }, 500);
+
+        // 5. Dynamically append EmulatorJS loader script
+        const script = document.createElement('script');
+        script.src = `${reachableCdn}loader.js`;
+        script.async = true;
+        script.onerror = () => {
+          showSandboxDiagnostic(
+            'Blocked from loading <span class="font-mono text-amber-200">loader.js</span> in this preview frame. Host <span class="font-mono text-emerald-300">index.html</span> on <strong>GitHub Pages</strong> to play.'
+          );
+        };
+        document.body.appendChild(script);
+
+      } catch (err) {
+        console.error('Error booting GBA ROM:', err);
+        showSandboxDiagnostic('An unexpected initialization error occurred while booting the GBA core.');
+      }
+    }
+
+    // =========================================================================
+    // 4. UI RENDERING & FILE HANDLERS
+    // =========================================================================
+    function formatBytes(bytes) {
+      if (!bytes || bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    function formatRelativeTime(timestamp) {
+      if (!timestamp) return 'Just now';
+      const diffSec = Math.floor((Date.now() - timestamp) / 1000);
+      if (diffSec < 60) return 'Just now';
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `${diffMin}m ago`;
+      const diffHr = Math.floor(diffMin / 60);
+      if (diffHr < 24) return `${diffHr}h ago`;
+      const diffDay = Math.floor(diffHr / 24);
+      if (diffDay < 30) return `${diffDay}d ago`;
+      return new Date(timestamp).toLocaleDateString();
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    async function renderCartridgeLibrary() {
+      const container = document.getElementById('library-list');
+      try {
+        const roms = await getAllRomsFromDB();
+
+        if (!roms.length) {
+          container.innerHTML = `
+            <div class="text-center py-8 px-4 rounded-2xl border border-dashed border-white/10 bg-white/[0.01]">
+              <p class="text-xs font-medium text-slate-300">Your cartridge shelf is empty</p>
+              <p class="text-[11px] text-slate-500 mt-1">
+                No games are pre-installed. Load a <span class="font-mono">.gba</span> or <span class="font-mono">.zip</span> file to play and save it here automatically.
+              </p>
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = roms.map(rom => {
+          const isCurrent = activeRomId === rom.id;
+          return `
+            <div class="group p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+              isCurrent 
+                ? 'bg-indigo-500/15 border-indigo-400/40' 
+                : 'bg-white/[0.03] hover:bg-white/[0.06] border-white/10'
+            }">
+              <div class="flex items-center gap-3 min-w-0">
+                <!-- GBA Cartridge Mini Graphic -->
+                <div class="w-9 h-9 rounded-xl shrink-0 flex items-center justify-center border ${
+                  isCurrent ? 'bg-indigo-500/30 border-indigo-400/40 text-indigo-200' : 'bg-slate-800/90 border-white/10 text-slate-300'
+                }">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1z" />
+                    <path d="M8 8h8v5H8z" />
+                  </svg>
+                </div>
+
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <h4 class="text-xs font-semibold text-white truncate" title="${escapeHtml(rom.title)}">
+                      ${escapeHtml(rom.title)}
+                    </h4>
+                    ${isCurrent ? '<span class="px-1.5 py-0.2 rounded text-[9px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">ACTIVE</span>' : ''}
+                  </div>
+                  <div class="flex items-center gap-2 text-[10px] text-slate-400 font-mono mt-0.5">
+                    <span>${formatBytes(rom.size)}</span>
+                    <span>•</span>
+                    <span>${formatRelativeTime(rom.lastPlayed)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="requestLaunchRom('${escapeHtml(rom.id)}')"
+                  class="px-3 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm transition active:scale-95 hover:brightness-110"
+                  style="background-color: var(--accent-hex);">
+                  ${isCurrent ? 'Restart' : 'Play'}
+                </button>
+                <button onclick="handleRemoveRom('${escapeHtml(rom.id)}')"
+                  class="p-1.5 rounded-xl text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 transition"
+                  title="Remove Cartridge">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        console.error('Failed to render cartridge library:', err);
+      }
+    }
+
+    async function handleRemoveRom(romId) {
+      await deleteRomFromDB(romId);
+      showToast('Cartridge removed from local library.', 'info');
+      if (activeRomId === romId) {
+        ejectCartridge();
+      } else {
+        await renderCartridgeLibrary();
+      }
+    }
+
+    async function handleRomFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      const file = fileList[0];
+      const validExt = /\.(gba|zip)$/i.test(file.name);
+
+      if (!validExt) {
+        showToast('Please select a valid .gba or .zip ROM file.', 'error');
+        return;
+      }
+
+      try {
+        showToast(`Saving "${file.name}" to Cartridge Library...`, 'info');
+        const savedRecord = await saveRomToDB(file);
+        await renderCartridgeLibrary();
+        await requestLaunchRom(savedRecord.id);
+      } catch (err) {
+        console.error('Error saving ROM:', err);
+        showToast('Failed to store ROM file in browser storage.', 'error');
+      }
+    }
+
+    // =========================================================================
+    // 5. BIOS DRAWER & CUSTOM BIOS HANDLERS
+    // =========================================================================
+    function toggleBiosDrawer() {
+      const content = document.getElementById('bios-drawer-content');
+      const chevron = document.getElementById('bios-chevron');
+      const isHidden = content.classList.contains('hidden');
+
+      if (isHidden) {
+        content.classList.remove('hidden');
+        chevron.style.transform = 'rotate(180deg)';
+      } else {
+        content.classList.add('hidden');
+        chevron.style.transform = 'rotate(0deg)';
+      }
+    }
+
+    async function refreshBiosStatusUI() {
+      const bios = await getBiosFromDB();
+      const subtitle = document.getElementById('bios-status-subtitle');
+      const filenameEl = document.getElementById('bios-filename-display');
+      const sizeEl = document.getElementById('bios-size-display');
+      const clearBtn = document.getElementById('clear-bios-btn');
+
+      if (bios) {
+        subtitle.textContent = `Custom BIOS active (${bios.fileName})`;
+        subtitle.classList.add('text-emerald-400');
+        subtitle.classList.remove('text-slate-400');
+        filenameEl.textContent = bios.fileName;
+        sizeEl.textContent = `${formatBytes(bios.size)} • Stored locally`;
+        clearBtn.classList.remove('hidden');
+      } else {
+        subtitle.textContent = 'Using built-in HLE BIOS (Optional)';
+        subtitle.classList.remove('text-emerald-400');
+        subtitle.classList.add('text-slate-400');
+        filenameEl.textContent = 'No custom BIOS loaded';
+        sizeEl.textContent = 'Built-in HLE active';
+        clearBtn.classList.add('hidden');
+      }
+    }
+
+    async function handleBiosFile(fileList) {
+      if (!fileList || !fileList.length) return;
+      const file = fileList[0];
+      if (!file.name.toLowerCase().endsWith('.bin')) {
+        showToast('Please upload a valid .bin GBA BIOS file.', 'error');
+        return;
+      }
+      await saveBiosToDB(file);
+      await refreshBiosStatusUI();
+      showToast(`Custom BIOS "${file.name}" saved! It will be used on next game boot.`, 'success');
+    }
+
+    async function clearCustomBios() {
+      await deleteBiosFromDB();
+      await refreshBiosStatusUI();
+      showToast('Custom BIOS cleared. Reverted to built-in HLE BIOS.', 'info');
+    }
+
+    // =========================================================================
+    // 6. MODALS, FULLSCREEN & TOAST NOTIFICATIONS
+    // =========================================================================
+    function toggleControlsModal(show) {
+      const modal = document.getElementById('controls-modal');
+      if (show) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      } else {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+
+    function toggleConsoleFullscreen() {
+      const target = document.getElementById('gba-lens-container');
+      if (!document.fullscreenElement) {
+        if (target.requestFullscreen) {
+          target.requestFullscreen().catch(() => {
+            showToast('Fullscreen mode was blocked by browser permissions.', 'error');
+          });
+        }
+      } else {
+        if (document.exitFullscreen) {
+          document.exitFullscreen();
+        }
+      }
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+
+      const colors = {
+        info: 'bg-slate-900/95 border-white/15 text-slate-100',
+        success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100',
+        error: 'bg-rose-950/95 border-rose-500/40 text-rose-100'
+      };
+
+      toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-2xl text-xs font-medium flex items-center gap-2.5 backdrop-blur-md transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 3600);
+    }
+
+    // =========================================================================
+    // 7. EVENT LISTENERS & INITIALIZATION
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', async () => {
+      // Apply saved shell theme
+      setShellTheme(currentThemeKey);
+
+      // Render library & BIOS state
+      await renderCartridgeLibrary();
+      await refreshBiosStatusUI();
+
+      // Dropzone Click & Drag-and-Drop bindings
+      const dropzone = document.getElementById('dropzone-overlay');
+      const romInput = document.getElementById('rom-file-input');
+      const biosInput = document.getElementById('bios-file-input');
+
+      dropzone.addEventListener('click', () => romInput.click());
+
+      romInput.addEventListener('change', (e) => {
+        handleRomFiles(e.target.files);
+        e.target.value = '';
+      });
+
+      biosInput.addEventListener('change', (e) => {
+        handleBiosFile(e.target.files);
+        e.target.value = '';
+      });
+
+      // Drag & drop support across both the screen dropzone and the entire page
+      ['dragenter', 'dragover'].forEach(evtName => {
+        dropzone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.add('ring-2', 'ring-indigo-400');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evtName => {
+        dropzone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.remove('ring-2', 'ring-indigo-400');
+        });
+      });
+
+      dropzone.addEventListener('drop', (e) => {
+        const files = e.dataTransfer?.files;
+        if (files && files.length) {
+          handleRomFiles(files);
+        }
+      });
+
+      // Close Controls modal on backdrop click or Escape key
+      document.getElementById('controls-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'controls-modal') {
+          toggleControlsModal(false);
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          toggleControlsModal(false);
+        }
+      });
+
+      // Catch cross-origin script/worker errors emitted during EmulatorJS boot
+      window.addEventListener('error', (e) => {
+        if (!isEmulatorRunning) return;
+        const msg = String(e?.message || '').toLowerCase();
+        const src = String(e?.filename || '').toLowerCase();
+        if (src.includes('emulatorjs') || msg.includes('worker') || msg.includes('script error') || msg.includes('network')) {
+          showSandboxDiagnostic(
+            'Your Wi-Fi is working properly, but the embedded preview sandbox restricted a Web Worker or cross-origin core script needed by EmulatorJS.'
+          );
+        }
+      });
+
+      window.addEventListener('unhandledrejection', (e) => {
+        if (!isEmulatorRunning) return;
+        const reason = String(e?.reason?.message || e?.reason || '').toLowerCase();
+        if (reason.includes('fetch') || reason.includes('network') || reason.includes('worker') || reason.includes('7z')) {
+          showSandboxDiagnostic(
+            'Your Wi-Fi is working properly, but the embedded preview sandbox blocked fetching or unpacking the <span class="font-mono text-amber-200">mgba</span> WASM core.'
+          );
+        }
+      });
+
+      // Check if a cartridge switch was requested before reload
+      const pendingRomId = sessionStorage.getItem(SESSION_ACTIVE_ROM_KEY);
+      if (pendingRomId) {
+        const record = await getRomById(pendingRomId);
+        if (record) {
+          await updateRomLastPlayed(pendingRomId);
+          await bootEmulatorWithRecord(record);
+          await renderCartridgeLibrary();
+        } else {
+          sessionStorage.removeItem(SESSION_ACTIVE_ROM_KEY);
+        }
+      }
+    });
+  </script>
+</body>
+</html>
