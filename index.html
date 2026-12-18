@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EmulatorJS Console Launcher</title>
+    <title>Console Launcher</title>
     <script>
-        // Polyfill storage and Screen Wake Lock if running inside a sandboxed/restricted preview iframe
+
         (function () {
             function createMemoryStorage() {
                 var store = Object.create(null);
@@ -30,7 +30,7 @@
                 }
             });
 
-            // Catch Permissions-Policy NotAllowedError when RetroArch/Emscripten requests Screen Wake Lock inside an iframe
+            // Prevent Permissions-Policy NotAllowedError when RetroArch/Emscripten requests Screen Wake Lock
             if (typeof navigator !== 'undefined' && navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
                 var origWakeLockRequest = navigator.wakeLock.request.bind(navigator.wakeLock);
                 var safeWakeLockRequest = function (type) {
@@ -62,14 +62,34 @@
             }
         })();
     </script>
-    <!-- Tailwind CSS for responsive styling -->
+    <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- JSZip for inspecting .zip ROMs and zipped HTML bundles (multi-CDN fallback for GitHub Pages & Vercel) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';s.onerror=function(){var u=document.createElement('script');u.src='https://unpkg.com/jszip@3.10.1/dist/jszip.min.js';document.head.appendChild(u);};document.head.appendChild(s);"></script>
+    <!-- Desmos Calculator Integration -->
+    <script>
+        (function () {
+            var jszipMirrors = [
+                'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+                'https://cdn.jsdelivr.net/npm/jszip@3.10.1/jszip.min.js',
+                'https://unpkg.com/jszip@3.10.1/dist/jszip.min.js'
+            ];
+            function loadJsZip(idx) {
+                if (idx >= jszipMirrors.length || typeof window.JSZip !== 'undefined') return;
+                var s = document.createElement('script');
+                s.src = jszipMirrors[idx];
+                s.async = true;
+                s.onerror = function () {
+                    s.remove();
+                    loadJsZip(idx + 1);
+                };
+                document.head.appendChild(s);
+            }
+            loadJsZip(0);
+        })();
+    </script>
     <!-- Inter Font -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <script>
         tailwind.config = {
             darkMode: 'class',
@@ -88,522 +108,396 @@
             padding: 0;
             height: 100%;
             font-family: 'Inter', sans-serif;
+            background-color: #0a0a0a;
+            color: #e5e5e5;
         }
         pre::-webkit-scrollbar {
-            height: 8px;
+            height: 6px;
         }
         pre::-webkit-scrollbar-track {
-            background: rgba(15, 23, 42, 0.5);
-            border-radius: 8px;
+            background: transparent;
         }
         pre::-webkit-scrollbar-thumb {
-            background: rgba(100, 116, 139, 0.5);
-            border-radius: 8px;
+            background: #262626;
+            border-radius: 3px;
         }
     </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
+<body class="bg-neutral-950 text-neutral-200 min-h-screen flex flex-col overflow-x-hidden selection:bg-neutral-200 selection:text-neutral-950">
 
-    <!-- Custom Toast Notification (replaces alert/confirm) -->
-    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
-        <div id="toast-content" class="bg-slate-800 border border-slate-700 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-sm font-medium max-w-md">
-            <span id="toast-icon" class="text-indigo-400 shrink-0">●</span>
+    <!-- Subtle Monochrome Meteor Shower Background (Active on tabs, hidden/paused when a file is opened) -->
+    <canvas id="meteor-canvas" aria-hidden="true" class="fixed inset-0 w-full h-full pointer-events-none z-0"></canvas>
+
+    <!-- Minimal Toast Notification (replaces alert/confirm) -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-6 opacity-0 transition-all duration-200 pointer-events-none">
+        <div id="toast-content" class="bg-neutral-900 border border-neutral-700 text-neutral-100 px-3.5 py-2.5 rounded-md flex items-center gap-2.5 text-xs sm:text-sm max-w-sm">
+            <span id="toast-icon" class="w-1.5 h-1.5 rounded-full bg-neutral-300 shrink-0"></span>
             <span id="toast-message">Notification message</span>
         </div>
     </div>
 
-    <!-- Top Website Resource Link Bar -->
-    <nav aria-label="Resource Links" class="w-full bg-slate-900/95 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 backdrop-blur-md shrink-0 z-40">
-        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
-            <!-- Page Switcher -->
-            <div role="tablist" aria-label="Application Pages" class="inline-flex items-center p-1 rounded-xl bg-slate-950 border border-slate-800 shrink-0">
-                <button type="button" role="tab" id="nav-page-launcher" aria-selected="true" class="px-2.5 sm:px-3 py-1 rounded-lg bg-indigo-600 text-white text-xs sm:text-sm font-semibold transition-colors">
-                    ROM Launcher
-                </button>
-                <button type="button" role="tab" id="nav-page-html-runner" aria-selected="false" class="px-2.5 sm:px-3 py-1 rounded-lg text-slate-400 hover:text-slate-200 text-xs sm:text-sm font-semibold transition-colors">
-                    HTML Launcher
-                </button>
-                <button type="button" role="tab" id="nav-page-project-opener" aria-selected="false" class="px-2.5 sm:px-3 py-1 rounded-lg text-slate-400 hover:text-slate-200 text-xs sm:text-sm font-semibold transition-colors">
-                    Project Opener
-                </button>
-            </div>
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-            <button type="button" id="open-guide-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-semibold transition-colors">
-                <svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                </svg>
-                <span>User Guide</span>
+    <!-- Top Navigation Bar -->
+    <nav aria-label="Primary Navigation" class="relative w-full bg-neutral-950/75 backdrop-blur-sm border-b border-neutral-800 px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2 shrink-0 z-40">
+        <!-- Minimal Underline Page Tabs -->
+        <div role="tablist" aria-label="Application Pages" class="flex flex-wrap items-center gap-x-4 sm:gap-6">
+            <button type="button" role="tab" id="nav-page-launcher" aria-selected="true" class="py-3 text-xs sm:text-sm font-medium text-neutral-100 border-b-2 border-neutral-100 transition-colors whitespace-nowrap">
+                ROM Launcher
             </button>
-            <a href="https://drive.google.com/drive/folders/1XsWj8sGfT2Kp8P2sAvC1AVc_mAgmkWBJ?usp=drive_link" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-300 hover:text-indigo-200 text-xs sm:text-sm font-semibold transition-colors">
-                <span>Open Google Drive</span>
-                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+            <button type="button" role="tab" id="nav-page-html-runner" aria-selected="false" class="py-3 text-xs sm:text-sm font-medium text-neutral-500 hover:text-neutral-200 border-b-2 border-transparent transition-colors whitespace-nowrap">
+                HTML Launcher
+            </button>
+            <button type="button" role="tab" id="nav-page-project-opener" aria-selected="false" class="py-3 text-xs sm:text-sm font-medium text-neutral-500 hover:text-neutral-200 border-b-2 border-transparent transition-colors whitespace-nowrap">
+                Project Opener
+            </button>
+        </div>
+
+        <!-- Guide & Drive Links For Algebra Functions -->
+        <div class="flex items-center gap-2 py-2 shrink-0">
+            <button type="button" id="open-title-btn" class="px-2.5 py-1.5 rounded-md border border-neutral-800 hover:border-neutral-600 bg-neutral-950/60 text-neutral-300 hover:text-white text-xs font-medium transition-colors whitespace-nowrap">
+                Changelog
+            </button>
+            <button type="button" id="open-guide-btn" class="px-2.5 py-1.5 rounded-md border border-neutral-800 hover:border-neutral-600 bg-neutral-950/60 text-neutral-300 hover:text-white text-xs font-medium transition-colors whitespace-nowrap">
+                User Guide
+            </button>
+            <a href="https://drive.google.com/drive/folders/1XsWj8sGfT2Kp8P2sAvC1AVc_mAgmkWBJ?usp=drive_link" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-neutral-800 hover:border-neutral-600 bg-neutral-950/60 text-neutral-300 hover:text-white text-xs font-medium transition-colors whitespace-nowrap">
+                <span>Google Drive</span>
+                <svg class="w-3 h-3 text-neutral-500 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8" />
+                </svg>
+            </a>
+            <a href="https://algebra-skills-us.baikabibai.com" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-neutral-800 hover:border-neutral-600 bg-neutral-950/60 text-neutral-300 hover:text-white text-xs font-medium transition-colors whitespace-nowrap">
+                <span>Open My Other Project</span>
+                <svg class="w-3 h-3 text-neutral-500 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8" />
                 </svg>
             </a>
         </div>
     </nav>
 
     <!-- User Guide Modal -->
-    <div id="user-guide-modal" role="dialog" aria-modal="true" aria-labelledby="user-guide-title" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-        <div class="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
-            <div class="px-6 py-4 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between gap-3">
-                <div class="flex items-center gap-2.5">
-                    <span class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                    </span>
-                    <h2 id="user-guide-title" class="text-base sm:text-lg font-bold text-white">How to Play — User Guide</h2>
-                </div>
-                <button type="button" id="close-guide-x-btn" aria-label="Close User Guide" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
+    <div id="user-guide-modal" role="dialog" aria-modal="true" aria-labelledby="user-guide-title" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+        <div class="w-full max-w-md bg-neutral-950 border border-neutral-800 rounded-lg overflow-hidden">
+            <div class="px-5 py-4 border-b border-neutral-800 flex items-center justify-between gap-3">
+                <h2 id="user-guide-title" class="text-sm font-semibold text-neutral-100">User Guide</h2>
+                <button type="button" id="close-guide-x-btn" aria-label="Close User Guide" class="p-1 text-neutral-500 hover:text-neutral-100 transition-colors text-lg leading-none">
+                    &times;
                 </button>
             </div>
 
-            <div class="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
-                <ol class="space-y-3.5 text-sm text-slate-200">
-                    <li class="flex items-start gap-3">
-                        <span class="w-6 h-6 rounded-full bg-indigo-600/20 border border-indigo-500/40 text-indigo-400 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">1</span>
-                        <span>Click the <strong class="text-white">Open Google Drive</strong> link in the top bar.</span>
-                    </li>
-                    <li class="flex items-start gap-3">
-                        <span class="w-6 h-6 rounded-full bg-indigo-600/20 border border-indigo-500/40 text-indigo-400 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">2</span>
-                        <span>Download the desired game from the folder to your device.</span>
-                    </li>
-                    <li class="flex items-start gap-3">
-                        <span class="w-6 h-6 rounded-full bg-indigo-600/20 border border-indigo-500/40 text-indigo-400 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">3</span>
-                        <span>Upload the downloaded file to the website using the file drop box.</span>
-                    </li>
-                    <li class="flex items-start gap-3">
-                        <span class="w-6 h-6 rounded-full bg-indigo-600/20 border border-indigo-500/40 text-indigo-400 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">4</span>
-                        <span>Select which emulator to use (<code class="px-1.5 py-0.5 rounded bg-slate-950 text-indigo-400 font-mono text-xs">.gba</code> = Game Boy Advance, <code class="px-1.5 py-0.5 rounded bg-slate-950 text-indigo-400 font-mono text-xs">.gbc</code> = Game Boy Color, etc.).</span>
-                    </li>
-                    <li class="flex items-start gap-3">
-                        <span class="w-6 h-6 rounded-full bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">5</span>
-                        <span>Click <strong class="text-white">Start Emulation</strong> to play, and <strong class="text-amber-300">be sure to download your save and/or state before exiting</strong> so you do not lose your progress.</span>
-                    </li>
+            <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+                <ol class="space-y-3 text-sm text-neutral-300 list-decimal list-inside marker:text-neutral-500 marker:font-mono">
+                    <li>Click the <strong class="text-neutral-100 font-medium">Google Drive</strong> link.</li>
+                    <li>Download the desired game.</li>
+                    <li>Upload the downloaded file to the website.</li>
+                    <li>Select which emulator to use (<code class="font-mono text-xs text-neutral-100">.gba</code> = Game Boy Advance, <code class="font-mono text-xs text-neutral-100">.gbc</code> = Game Boy Color, etc.).</li>
+                    <li>Click <strong class="text-neutral-100 font-medium">Start Emulation</strong> and <strong class="text-neutral-100 font-medium">be sure to download your save and/or state before exiting</strong>.</li>
                 </ol>
-
-                <div class="p-3.5 rounded-xl bg-blue-950/40 border border-blue-500/30 flex items-start gap-2.5 text-xs sm:text-sm text-blue-200">
-                    <svg class="w-4 h-4 text-blue-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <span><strong class="text-white">Note:</strong> If the downloaded game is an <code class="px-1.5 py-0.5 rounded bg-slate-950 text-blue-300 font-mono text-xs">.html</code> file, it must be uploaded to the <strong class="text-blue-300">HTML Launcher</strong> instead.</span>
-                </div>
             </div>
 
-            <div class="px-6 py-3.5 bg-slate-950/60 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span class="text-xs text-slate-400">
-                    email <a href="mailto:gan732714@gmail.com" class="text-indigo-400 hover:text-indigo-300 underline underline-offset-2 font-medium">gan732714@gmail.com</a> for suggestions and bug reports
+            <div class="px-5 py-3 border-t border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <span class="text-xs text-neutral-500">
+                    email <a href="mailto:gan732714@gmail.com" class="text-neutral-300 hover:text-white underline underline-offset-2">gan732714@gmail.com</a> for suggestions and bug reports
                 </span>
-                <button type="button" id="close-guide-btn" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold transition-colors self-end sm:self-auto">
+                <button type="button" id="close-guide-btn" class="px-3.5 py-1.5 rounded-md bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-medium transition-colors self-end sm:self-auto shrink-0">
                     Got It
                 </button>
             </div>
         </div>
     </div>
 
-    <!-- Dismissible Fullscreen Error Banner (Shared across players) -->
-    <div id="fullscreen-error-banner" role="alert" class="hidden bg-rose-950/95 border-b border-rose-500/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-rose-200 shrink-0 z-30">
-        <div class="flex items-center gap-2">
-            <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-            </svg>
-            <span id="fullscreen-error-text">Unable to enter fullscreen mode.</span>
+    <!-- Closable Title Screen Modal (Shown on first open) -->
+    <div id="title-screen-modal" role="dialog" aria-modal="true" aria-labelledby="title-screen-heading" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm transition-opacity duration-200 ease-out opacity-100">
+        <div id="title-screen-card" class="w-full max-w-md bg-neutral-950 border border-neutral-800 rounded-lg overflow-hidden transition-all duration-200 ease-out opacity-100 scale-100 translate-y-0">
+            <div class="px-5 py-4 border-b border-neutral-800 flex items-center justify-between gap-3">
+                <h2 id="title-screen-heading" class="text-sm sm:text-base font-semibold text-neutral-100 leading-snug">Algebra Tools US - College Searching Tips</h2>
+                <button type="button" id="close-title-x-btn" aria-label="Close Title Screen" class="p-1 text-neutral-500 hover:text-neutral-100 transition-colors text-lg leading-none shrink-0">
+                    &times;
+                </button>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <div class="space-y-3">
+                    <h3 class="text-xs font-medium text-neutral-400 uppercase tracking-wider">Changelog</h3>
+                    <ul class="space-y-2 text-sm text-neutral-300 list-disc list-inside marker:text-neutral-500">
+                        <li>Complete visual overhaul</li>
+                        <li>Simplified page descriptions</li>
+                        <li>Added more supported emulators</li>
+                    </ul>
+                </div>
+                <p class="pt-3 border-t border-neutral-800 text-xs text-neutral-400 leading-relaxed">
+                    Want to see something in the future? Contact <a href="mailto:gan732714@gmail.com" class="text-neutral-200 hover:text-white underline underline-offset-2 transition-colors">gan732714@gmail.com</a> to suggest bug fixes or additions.
+                </p>
+            </div>
+
+            <div class="px-5 py-3 border-t border-neutral-800 flex justify-end">
+                <button type="button" id="close-title-btn" class="px-4 py-1.5 rounded-md bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-medium transition-colors">
+                    Close
+                </button>
+            </div>
         </div>
-        <button type="button" id="dismiss-fullscreen-error-btn" class="px-2 py-0.5 rounded bg-rose-900/80 hover:bg-rose-800 text-rose-100 text-xs font-semibold shrink-0">
+    </div>
+
+    <!-- Dismissible Fullscreen Error Banner (Shared across players) -->
+    <div id="fullscreen-error-banner" role="alert" class="hidden relative bg-neutral-900 border-b border-neutral-700 px-4 py-2 flex items-center justify-between gap-3 text-xs text-neutral-200 shrink-0 z-30">
+        <span id="fullscreen-error-text">Unable to enter fullscreen mode.</span>
+        <button type="button" id="dismiss-fullscreen-error-btn" class="px-2 py-0.5 rounded border border-neutral-700 hover:border-neutral-500 text-neutral-300 hover:text-white text-xs shrink-0">
             Dismiss
         </button>
     </div>
 
-    <!-- Setup View (Hidden once the emulator starts) -->
-    <main id="setup-view" class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 md:p-8">
-        <div class="w-full max-w-3xl bg-slate-900/90 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden backdrop-blur-sm">
-            <!-- Header Banner -->
-            <div class="bg-slate-950/75 border-b border-slate-800 p-6 sm:p-8 relative">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div>
-                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/25 text-indigo-300 text-xs font-semibold tracking-wide uppercase mb-2.5">
-                            <span class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></span>
-                            EmulatorJS Game Launcher
-                        </div>
-                        <h1 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">ROM &amp; Console Launcher</h1>
-                        <p class="text-slate-400 text-sm sm:text-base mt-1">
-                            Load your personal game backups directly in your browser or generate configured HTML code.
-                        </p>
+    <!-- Page 1: Graph Launcher Setup View -->
+    <main id="setup-view" class="relative z-10 flex-1 flex flex-col items-center justify-start px-4 sm:px-6 py-10 sm:py-14">
+        <div class="w-full max-w-2xl space-y-8">
+            <!-- Minimal Header -->
+            <header>
+                <h1 class="text-xl sm:text-2xl font-semibold text-neutral-100 tracking-tight">ROM Launcher</h1>
+            </header>
+
+            <!-- Step 1: Select Calculator / Level -->
+            <section class="space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-neutral-400 uppercase tracking-wider">Console</span>
+                    <span id="auto-detect-badge" class="hidden text-xs text-neutral-300 font-mono">auto-detected</span>
+                </div>
+
+                <div id="core-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button type="button" data-core="gb" class="core-btn text-left px-3 py-2.5 rounded-md border border-neutral-800 bg-neutral-950/55 text-neutral-300 hover:border-neutral-600 hover:text-neutral-100 transition-colors focus:outline-none">
+                        <span class="block text-sm font-medium">Game Boy</span>
+                        <span class="core-code block text-xs font-mono text-neutral-500 mt-0.5">gb</span>
+                    </button>
+
+                    <button type="button" data-core="gbc" class="core-btn text-left px-3 py-2.5 rounded-md border border-neutral-800 bg-neutral-950/55 text-neutral-300 hover:border-neutral-600 hover:text-neutral-100 transition-colors focus:outline-none">
+                        <span class="block text-sm font-medium">Game Boy Color</span>
+                        <span class="core-code block text-xs font-mono text-neutral-500 mt-0.5">gbc</span>
+                    </button>
+
+                    <button type="button" data-core="gba" class="core-btn active text-left px-3 py-2.5 rounded-md border border-neutral-100 bg-neutral-100 text-neutral-950 transition-colors focus:outline-none">
+                        <span class="block text-sm font-medium">GBA</span>
+                        <span class="core-code block text-xs font-mono text-neutral-600 mt-0.5">gba</span>
+                    </button>
+
+                    <button type="button" data-core="nds" class="core-btn text-left px-3 py-2.5 rounded-md border border-neutral-800 bg-neutral-950/55 text-neutral-300 hover:border-neutral-600 hover:text-neutral-100 transition-colors focus:outline-none">
+                        <span class="block text-sm font-medium">Nintendo DS</span>
+                        <span class="core-code block text-xs font-mono text-neutral-500 mt-0.5">nds</span>
+                    </button>
+
+                    <button type="button" data-core="n64" class="core-btn text-left px-3 py-2.5 rounded-md border border-neutral-800 bg-neutral-950/55 text-neutral-300 hover:border-neutral-600 hover:text-neutral-100 transition-colors focus:outline-none">
+                        <span class="block text-sm font-medium">Nintendo 64</span>
+                        <span class="core-code block text-xs font-mono text-neutral-500 mt-0.5">n64</span>
+                    </button>
+
+                    <button type="button" data-core="snes" class="core-btn text-left px-3 py-2.5 rounded-md border border-neutral-800 bg-neutral-950/55 text-neutral-300 hover:border-neutral-600 hover:text-neutral-100 transition-colors focus:outline-none">
+                        <span class="block text-sm font-medium">Super NES</span>
+                        <span class="core-code block text-xs font-mono text-neutral-500 mt-0.5">snes</span>
+                    </button>
+
+                    <button type="button" data-core="psx" class="core-btn text-left px-3 py-2.5 rounded-md border border-neutral-800 bg-neutral-950/55 text-neutral-300 hover:border-neutral-600 hover:text-neutral-100 transition-colors focus:outline-none">
+                        <span class="block text-sm font-medium">PlayStation 1</span>
+                        <span class="core-code block text-xs font-mono text-neutral-500 mt-0.5">psx</span>
+                    </button>
+
+                    <button type="button" data-core="3ds" class="core-btn text-left px-3 py-2.5 rounded-md border border-neutral-800 bg-neutral-950/55 text-neutral-300 hover:border-neutral-600 hover:text-neutral-100 transition-colors focus:outline-none">
+                        <span class="block text-sm font-medium">Nintendo 3DS</span>
+                        <span class="core-code block text-xs font-mono text-neutral-500 mt-0.5">3ds</span>
+                    </button>
+                </div>
+
+                <!-- Conditional Nintendo 3DS Info Panel -->
+                <div id="n3ds-info-panel" class="hidden pt-3 pb-2 px-3.5 rounded-md border border-neutral-800 bg-neutral-950/60 text-xs text-neutral-400 space-y-1">
+                    <div class="flex items-center justify-between gap-2 text-neutral-200 font-medium">
+                        <span>Azahar Core (3DS)</span>
+                        <span class="font-mono text-neutral-500">WebGL 2 required</span>
                     </div>
-                    <div class="hidden sm:flex items-center justify-center w-14 h-14 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 text-indigo-400 shrink-0">
-                        <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <rect x="2" y="6" width="20" height="12" rx="4" />
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 12h4m-2-2v4m7-2h.01M18 10h.01" />
-                        </svg>
+                    <p>Requires decrypted <code class="font-mono text-neutral-300">.3ds</code>, <code class="font-mono text-neutral-300">.cci</code>, <code class="font-mono text-neutral-300">.cia</code>, <code class="font-mono text-neutral-300">.cxi</code>, or <code class="font-mono text-neutral-300">.app</code> files with hardware acceleration enabled.</p>
+                </div>
+
+                <!-- Conditional Optional PS1 BIOS Panel -->
+                <div id="psx-bios-panel" class="hidden p-3.5 rounded-md border border-neutral-800 bg-neutral-950/60 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span class="text-neutral-200 font-medium">Optional PS1 BIOS <span class="text-neutral-500 font-normal">(built-in HLE active)</span></span>
+                        <button type="button" id="clear-psx-bios-btn" class="hidden text-neutral-400 hover:text-white underline underline-offset-2">
+                            Clear
+                        </button>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input type="file" id="psx-bios-file-input" class="hidden" accept=".bin,.rom,.img">
+                        <button type="button" id="select-psx-bios-btn" class="px-3 py-2 rounded-md border border-neutral-800 hover:border-neutral-600 bg-neutral-950/70 text-neutral-300 hover:text-white text-xs font-medium transition-colors shrink-0">
+                            Choose Local BIOS File
+                        </button>
+                        <input type="text" id="psx-bios-url-input" placeholder="Optional: bios/scph5501.bin or https://..." class="flex-1 min-w-0 px-3 py-2 rounded-md bg-neutral-950/80 border border-neutral-800 focus:border-neutral-500 text-neutral-200 placeholder-neutral-600 text-xs font-mono focus:outline-none">
                     </div>
                 </div>
-            </div>
+            </section>
 
-            <!-- Configuration Body -->
-            <div class="p-6 sm:p-8 space-y-6">
+            <!-- Step 2: Source Mode Tabs -->
+            <section class="space-y-4">
+                <div class="flex items-center gap-5 border-b border-neutral-800">
+                    <button type="button" id="tab-local" class="pb-2.5 text-xs sm:text-sm font-medium border-b-2 border-neutral-100 text-neutral-100 transition-colors">
+                        Local File
+                    </button>
+                    <button type="button" id="tab-url" class="pb-2.5 text-xs sm:text-sm font-medium border-b-2 border-transparent text-neutral-500 hover:text-neutral-200 transition-colors">
+                        URL &amp; HTML Generator
+                    </button>
+                </div>
 
-                <!-- Step 1: Select System / Core -->
-                <div>
-                    <div class="flex items-center justify-between mb-3">
-                        <label class="text-sm font-semibold text-slate-200 uppercase tracking-wider">
-                            1. Select Console Core (<code class="text-indigo-400 font-mono lowercase">EJS_core</code>)
+                <!-- Panel A: Local Funtion Picker -->
+                <div id="panel-local" class="space-y-3">
+                    <div id="drop-zone" class="border border-dashed border-neutral-700 hover:border-neutral-400 bg-neutral-950/40 rounded-md px-6 py-10 text-center transition-colors cursor-pointer">
+                        <input type="file" id="rom-file-input" class="hidden" accept=".gb,.gbc,.gba,.nds,.3ds,.cci,.cia,.cxi,.app,.3dsx,.z64,.n64,.v64,.sfc,.smc,.chd,.bin,.cue,.iso,.pbp,.img,.ccd,.m3u,.zip,.7z,.html,.htm">
+                        <p id="file-label-primary" class="text-sm font-medium text-neutral-200">
+                            Choose a file or drag and drop it here
+                        </p>
+                        <p id="file-label-secondary" class="text-xs text-neutral-500 mt-1.5 font-mono">
+                            .gb .gbc .gba .nds .3ds .z64 .sfc .chd .bin .cue .iso .pbp .zip .html
+                        </p>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <button type="button" id="launch-local-btn" disabled class="flex-1 py-2.5 px-5 rounded-md text-sm font-medium bg-neutral-100 hover:bg-white text-neutral-950 disabled:bg-neutral-900/80 disabled:text-neutral-600 disabled:border disabled:border-neutral-800 disabled:cursor-not-allowed transition-colors">
+                            <span id="launch-local-btn-text">Start Emulation</span>
+                        </button>
+                        <button type="button" id="download-extracted-btn" class="hidden py-2.5 px-4 rounded-md text-sm font-medium border border-neutral-800 hover:border-neutral-600 bg-neutral-950/60 text-neutral-300 hover:text-white transition-colors">
+                            Save Extracted ROM
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Panel B: Direct Graph & Function Snippet Generator -->
+                <div id="panel-url" class="hidden space-y-4">
+                    <div class="space-y-1.5">
+                        <label for="rom-url-input" class="block text-xs font-medium text-neutral-400">
+                            ROM URL or relative path (<code class="font-mono text-neutral-300">EJS_gameUrl</code>)
                         </label>
-                        <span id="auto-detect-badge" class="hidden text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                            Auto-detected from file
-                        </span>
-                    </div>
-
-                    <div id="core-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                        <!-- Game Boy -->
-                        <button type="button" data-core="gb" class="core-btn text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/50 hover:bg-slate-800 transition-all focus:outline-none">
-                            <div class="flex items-center justify-between">
-                                <span class="font-semibold text-slate-100 text-sm">Game Boy</span>
-                                <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-950 text-indigo-400 border border-slate-800">gb</span>
-                            </div>
-                            <p class="text-xs text-slate-400 mt-1">Original Game Boy ROMs (.gb)</p>
-                        </button>
-
-                        <!-- Game Boy Color -->
-                        <button type="button" data-core="gbc" class="core-btn text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/50 hover:bg-slate-800 transition-all focus:outline-none">
-                            <div class="flex items-center justify-between">
-                                <span class="font-semibold text-slate-100 text-sm">Game Boy Color</span>
-                                <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-950 text-indigo-400 border border-slate-800">gbc</span>
-                            </div>
-                            <p class="text-xs text-slate-400 mt-1">Game Boy Color ROMs (.gbc)</p>
-                        </button>
-
-                        <!-- Game Boy Advance (Default Selected) -->
-                        <button type="button" data-core="gba" class="core-btn active text-left p-3.5 rounded-xl border-2 border-indigo-500 bg-indigo-500/10 transition-all focus:outline-none">
-                            <div class="flex items-center justify-between">
-                                <span class="font-semibold text-white text-sm">Game Boy Advance</span>
-                                <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-950 text-indigo-400 border border-indigo-500/40">gba</span>
-                            </div>
-                            <p class="text-xs text-slate-300 mt-1">Game Boy Advance ROMs (.gba)</p>
-                        </button>
-
-                        <!-- Nintendo DS -->
-                        <button type="button" data-core="nds" class="core-btn text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/50 hover:bg-slate-800 transition-all focus:outline-none">
-                            <div class="flex items-center justify-between">
-                                <span class="font-semibold text-slate-100 text-sm">Nintendo DS</span>
-                                <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-950 text-indigo-400 border border-slate-800">nds</span>
-                            </div>
-                            <p class="text-xs text-slate-400 mt-1">Nintendo DS ROMs (.nds)</p>
-                        </button>
-
-                        <!-- Nintendo 64 -->
-                        <button type="button" data-core="n64" class="core-btn text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/50 hover:bg-slate-800 transition-all focus:outline-none">
-                            <div class="flex items-center justify-between">
-                                <span class="font-semibold text-slate-100 text-sm">Nintendo 64</span>
-                                <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-950 text-indigo-400 border border-slate-800">n64</span>
-                            </div>
-                            <p class="text-xs text-slate-400 mt-1">Nintendo 64 ROMs (.z64, .n64, .v64)</p>
-                        </button>
-
-                        <!-- SNES -->
-                        <button type="button" data-core="snes" class="core-btn text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/50 hover:bg-slate-800 transition-all focus:outline-none">
-                            <div class="flex items-center justify-between">
-                                <span class="font-semibold text-slate-100 text-sm">Super NES</span>
-                                <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-950 text-indigo-400 border border-slate-800">snes</span>
-                            </div>
-                            <p class="text-xs text-slate-400 mt-1">Classic 16-bit titles (.sfc, .smc)</p>
-                        </button>
-
-                        <!-- PlayStation 1 -->
-                        <button type="button" data-core="psx" class="core-btn text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/50 hover:bg-slate-800 transition-all focus:outline-none">
-                            <div class="flex items-center justify-between">
-                                <span class="font-semibold text-slate-100 text-sm">PlayStation 1</span>
-                                <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-950 text-indigo-400 border border-slate-800">psx</span>
-                            </div>
-                            <p class="text-xs text-slate-400 mt-1">PS1 / PSX Discs (.chd, .bin, .cue, .iso, .pbp)</p>
-                        </button>
-
-                        <!-- Nintendo 3DS -->
-                        <button type="button" data-core="3ds" class="core-btn text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/50 hover:bg-slate-800 transition-all focus:outline-none">
-                            <div class="flex items-center justify-between">
-                                <span class="font-semibold text-slate-100 text-sm">Nintendo 3DS</span>
-                                <span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-950 text-indigo-400 border border-slate-800">3ds</span>
-                            </div>
-                            <p class="text-xs text-slate-400 mt-1">3DS ROMs (.3ds, .cci, .cia, .cxi, .app)</p>
-                        </button>
-                    </div>
-
-                    <!-- Nintendo 3DS Core Info Panel (Shown when Nintendo 3DS is selected) -->
-                    <div id="n3ds-info-panel" class="hidden mt-3 p-4 rounded-xl bg-slate-950/75 border border-slate-800 space-y-2">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <span class="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                                Nintendo 3DS Core (<code class="text-indigo-400 font-mono lowercase">azahar</code>)
-                            </span>
-                            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-                                WebGL 2 Required
-                            </span>
-                        </div>
-                        <p class="text-xs text-slate-400">
-                            Uses EmulatorJS's Azahar (Citra-based) WebAssembly core. Requires <strong class="text-slate-200">decrypted</strong> <code class="text-slate-300">.3ds</code>, <code class="text-slate-300">.cci</code>, <code class="text-slate-300">.cia</code>, <code class="text-slate-300">.cxi</code>, or <code class="text-slate-300">.app</code> game files and hardware-accelerated WebGL 2.
+                        <input type="text" id="rom-url-input" placeholder="roms/game.gba or https://raw.githubusercontent.com/user/repo/main/game.gba" class="w-full px-3 py-2.5 rounded-md bg-neutral-950/80 border border-neutral-800 focus:border-neutral-500 text-neutral-100 placeholder-neutral-600 text-xs sm:text-sm font-mono focus:outline-none">
+                        <p class="text-xs text-neutral-500">
+                            Supports relative GitHub Pages / Vercel paths and GitHub <code class="font-mono text-neutral-400">/blob/</code> URLs (converted to raw automatically).
                         </p>
                     </div>
 
-                    <!-- Optional PS1 BIOS Configuration (Shown when PlayStation 1 is selected) -->
-                    <div id="psx-bios-panel" class="hidden mt-3 p-4 rounded-xl bg-slate-950/75 border border-slate-800 space-y-3">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex items-center gap-2">
-                                <span class="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                                    Optional PS1 BIOS (<code class="text-indigo-400 font-mono lowercase">EJS_biosUrl</code>)
-                                </span>
-                                <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                                    Built-in HLE BIOS Active
-                                </span>
-                            </div>
-                            <button type="button" id="clear-psx-bios-btn" class="hidden text-xs text-indigo-400 hover:text-indigo-300 font-semibold">
-                                Clear BIOS
-                            </button>
-                        </div>
-                        <p class="text-xs text-slate-400">
-                            Most PS1 games boot immediately without a BIOS file. For maximum compatibility or boot animations, attach <code class="text-slate-300">scph5501.bin</code> / <code class="text-slate-300">PSXONPSP660.bin</code> or enter a hosted BIOS URL.
-                        </p>
-                        <div class="flex flex-col sm:flex-row gap-2.5">
-                            <input type="file" id="psx-bios-file-input" class="hidden" accept=".bin,.rom,.img">
-                            <button type="button" id="select-psx-bios-btn" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors shrink-0">
-                                Choose Local BIOS File
-                            </button>
-                            <input type="text" id="psx-bios-url-input" placeholder="Optional: bios/scph5501.bin or https://..." class="flex-1 min-w-0 px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 text-xs focus:outline-none focus:border-indigo-500">
-                        </div>
+                    <div class="space-y-1.5">
+                        <label for="cdn-select" class="block text-xs font-medium text-neutral-400">
+                            Engine CDN (<code class="font-mono text-neutral-300">EJS_pathtodata</code>)
+                        </label>
+                        <select id="cdn-select" class="w-full px-3 py-2.5 rounded-md bg-neutral-950/85 border border-neutral-800 focus:border-neutral-500 text-neutral-200 text-xs sm:text-sm focus:outline-none">
+                            <option value="auto">Auto-Fallback (Official CDN → npm Mirrors)</option>
+                            <option value="jsdelivr">npm Mirrors First (unpkg / jsDelivr)</option>
+                            <option value="official">Official CDN First (cdn.emulatorjs.org)</option>
+                        </select>
                     </div>
-                </div>
 
-                <!-- Step 2: Mode Switcher (Local File vs Hosted URL) -->
-                <div>
-                    <div class="flex border-b border-slate-800 mb-4">
-                        <button type="button" id="tab-local" class="px-4 py-2.5 text-sm font-semibold border-b-2 border-indigo-500 text-indigo-400 transition-colors">
-                            Load Local ROM File
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <button type="button" id="launch-url-btn" class="flex-1 py-2.5 px-5 rounded-md text-sm font-medium bg-neutral-100 hover:bg-white text-neutral-950 transition-colors">
+                            Launch from URL
                         </button>
-                        <button type="button" id="tab-url" class="px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-colors">
-                            Hosted URL &amp; HTML Generator
+                        <button type="button" id="copy-code-btn" class="py-2.5 px-4 rounded-md text-sm font-medium border border-neutral-800 hover:border-neutral-600 bg-neutral-950/60 text-neutral-300 hover:text-white transition-colors">
+                            Copy Configured HTML
                         </button>
                     </div>
 
-                    <!-- Panel A: Local File Picker -->
-                    <div id="panel-local" class="space-y-4">
-                        <div id="drop-zone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500/70 rounded-2xl p-6 sm:p-8 text-center transition-colors cursor-pointer bg-slate-950/50">
-                            <input type="file" id="rom-file-input" class="hidden" accept=".gb,.gbc,.gba,.nds,.3ds,.cci,.cia,.cxi,.app,.3dsx,.z64,.n64,.v64,.sfc,.smc,.chd,.bin,.cue,.iso,.pbp,.img,.ccd,.m3u,.zip,.7z,.html,.htm">
-                            <div class="w-12 h-12 rounded-xl bg-slate-800 text-indigo-400 flex items-center justify-center mx-auto mb-3">
-                                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                                </svg>
-                            </div>
-                            <p id="file-label-primary" class="text-sm sm:text-base font-medium text-slate-200">
-                                Tap to choose your ROM, 3DS game, PS1 disc, or .zip file, or drag and drop it here
-                            </p>
-                            <p id="file-label-secondary" class="text-xs text-slate-400 mt-1">
-                                Supports .gb, .gbc, .gba, .nds, .3ds (.cci, .cia, .cxi), .z64, .sfc, PS1 (.chd, .bin, .cue, .iso, .pbp), .zip archives, and .html bundles
-                            </p>
-                        </div>
-
-                        <div class="flex flex-col sm:flex-row gap-3">
-                            <button type="button" id="launch-local-btn" disabled class="flex-1 py-3.5 px-6 rounded-xl font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed shadow-lg shadow-indigo-600/20 disabled:shadow-none transition-all flex items-center justify-center gap-2">
-                                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                                    <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" />
-                                </svg>
-                                <span id="launch-local-btn-text">Start Emulation</span>
-                            </button>
-                            <button type="button" id="download-extracted-btn" class="hidden py-3.5 px-5 rounded-xl font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-all text-sm">
-                                Save Extracted ROM
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Panel B: Direct URL & HTML Snippet Generator -->
-                    <div id="panel-url" class="hidden space-y-4">
-                        <div>
-                            <label for="rom-url-input" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                                ROM File URL or Relative GitHub Pages Path (<code class="text-indigo-400 font-mono lowercase">EJS_gameUrl</code>)
-                            </label>
-                            <input type="text" id="rom-url-input" placeholder="roms/game.gba or https://raw.githubusercontent.com/user/repo/main/game.gba" class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:border-indigo-500">
-                            <p class="text-xs text-slate-400 mt-1.5">
-                                Tip: On GitHub Pages or Vercel, use a relative path (e.g. <code class="text-slate-300">roms/game.gba</code>) or paste a GitHub file URL—<code class="text-slate-300">/blob/</code> links convert to CORS-enabled <code class="text-slate-300">raw.githubusercontent.com</code> automatically.
-                            </p>
-                        </div>
-
-                        <div>
-                            <label for="cdn-select" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                                EmulatorJS Engine Server (<code class="text-indigo-400 font-mono lowercase">EJS_pathtodata</code>)
-                            </label>
-                            <select id="cdn-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-indigo-500">
-                                <option value="auto">Auto-Fallback (Official CDN → unpkg / jsDelivr Core Mirrors)</option>
-                                <option value="jsdelivr">unpkg / jsDelivr Core Mirrors First (Best for GitHub Pages &amp; Vercel)</option>
-                                <option value="official">Official CDN First (cdn.emulatorjs.org)</option>
-                            </select>
-                        </div>
-
-                        <div class="flex flex-col sm:flex-row gap-3">
-                            <button type="button" id="launch-url-btn" class="flex-1 py-3 px-5 rounded-xl font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition-all text-sm">
-                                Launch from URL
-                            </button>
-                            <button type="button" id="copy-code-btn" class="py-3 px-5 rounded-xl font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-all text-sm">
-                                Copy Configured HTML
-                            </button>
-                        </div>
-
-                        <!-- Live Code Preview -->
-                        <div class="mt-4">
-                            <div class="flex items-center justify-between mb-1.5">
-                                <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Generated HTML Snippet</span>
-                            </div>
-                            <pre id="code-preview" class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-emerald-400 overflow-x-auto leading-relaxed"></pre>
-                        </div>
+                    <div class="space-y-1.5">
+                        <span class="block text-xs font-medium text-neutral-500">Generated HTML</span>
+                        <pre id="code-preview" class="p-3.5 rounded-md bg-neutral-950/80 border border-neutral-800 text-xs font-mono text-neutral-300 overflow-x-auto leading-relaxed"></pre>
                     </div>
                 </div>
-
-                <!-- Helpful Tips Footer -->
-                <div class="pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-400">
-                    <span>Controls: Arrow Keys / WASD, Z (A), X (B), Enter (Start), Shift (Select)</span>
-                    <span>Use only legally obtained personal backups.</span>
-                </div>
-            </div>
+            </section>
         </div>
     </main>
 
-    <!-- Emulator Active View (Hidden until launched) -->
-    <div id="emulator-view" class="hidden flex-col w-full flex-1 min-h-0 bg-black">
-        <!-- Minimalist Top Control Bar -->
-        <header class="h-12 bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between shrink-0">
-            <div class="flex items-center gap-3 truncate">
-                <span id="active-core-badge" class="text-xs font-mono uppercase px-2 py-0.5 rounded bg-indigo-600 text-white font-semibold">GBA</span>
-                <span id="active-game-title" class="text-sm font-medium text-slate-200 truncate">Loading ROM...</span>
+    <!-- Calculator Active View -->
+    <div id="emulator-view" class="relative z-20 hidden flex-col w-full flex-1 min-h-0 bg-black">
+        <header class="h-11 bg-neutral-950 border-b border-neutral-800 px-4 flex items-center justify-between gap-3 shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span id="active-core-badge" class="text-[11px] font-mono uppercase px-1.5 py-0.5 rounded border border-neutral-700 text-neutral-300 shrink-0">GBA</span>
+                <span id="active-game-title" class="text-xs sm:text-sm text-neutral-200 truncate">Loading...</span>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-                <button type="button" id="fullscreen-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5">
-                    <svg id="fullscreen-icon-enter" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <button type="button" id="fullscreen-btn" class="px-2.5 py-1 rounded border border-neutral-800 hover:border-neutral-600 text-neutral-300 hover:text-white text-xs font-medium transition-colors flex items-center gap-1.5">
+                    <svg id="fullscreen-icon-enter" class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4m12-4v4h-4" />
                     </svg>
-                    <svg id="fullscreen-icon-exit" class="w-3.5 h-3.5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <svg id="fullscreen-icon-exit" class="w-3 h-3 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5" />
                     </svg>
                     <span id="fullscreen-btn-text">Fullscreen</span>
                 </button>
-                <button type="button" id="reset-launcher-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors">
+                <button type="button" id="reset-launcher-btn" class="px-2.5 py-1 rounded border border-neutral-800 hover:border-neutral-600 text-neutral-300 hover:text-white text-xs font-medium transition-colors">
                     Change ROM
                 </button>
             </div>
         </header>
 
-        <!-- EmulatorJS & HTML Bundle Mount Container -->
         <div class="flex-1 w-full h-full relative overflow-hidden">
             <div id="game" class="w-full h-full"></div>
             <iframe id="html-bundle-frame" class="hidden w-full h-full border-0 bg-black" allow="autoplay; fullscreen; gamepad; screen-wake-lock" allowfullscreen></iframe>
         </div>
     </div>
 
-    <!-- Separate Page: HTML Launcher Setup View -->
-    <section id="html-runner-view" aria-label="HTML Launcher" class="hidden flex-1 flex-col items-center justify-center p-4 sm:p-6 md:p-8">
-        <div class="w-full max-w-3xl bg-slate-900/90 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden backdrop-blur-sm">
-            <!-- Header Banner -->
-            <div class="bg-slate-950/75 border-b border-slate-800 p-6 sm:p-8 relative">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div>
-                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/25 text-blue-300 text-xs font-semibold tracking-wide uppercase mb-2.5">
-                            <span class="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
-                            Standalone HTML Launcher
-                        </div>
-                        <h1 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">HTML Launcher</h1>
-                        <p class="text-slate-400 text-sm sm:text-base mt-1">
-                            Upload any <code class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-blue-300 font-mono text-xs">.html</code> file or <code class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-blue-300 font-mono text-xs">.zip</code> web bundle—including exported web games, multi-file sites, or interactive pages—to run it immediately.
-                        </p>
-                    </div>
-                    <div class="hidden sm:flex items-center justify-center w-14 h-14 rounded-2xl bg-blue-500/10 border border-blue-500/25 text-blue-400 shrink-0">
-                        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                        </svg>
-                    </div>
-                </div>
-            </div>
+    <!-- Page 2: Language Model Launcher Setup View -->
+    <section id="html-runner-view" aria-label="HTML Launcher" class="relative z-10 hidden flex-1 flex-col items-center justify-start px-4 sm:px-6 py-10 sm:py-14">
+        <div class="w-full max-w-2xl space-y-8">
+            <header>
+                <h1 class="text-xl sm:text-2xl font-semibold text-neutral-100 tracking-tight">HTML Launcher</h1>
+            </header>
 
-            <!-- Upload Body -->
-            <div class="p-6 sm:p-8 space-y-6">
-                <div id="html-drop-zone" class="border-2 border-dashed border-slate-700 hover:border-blue-500/70 rounded-2xl p-6 sm:p-10 text-center transition-colors cursor-pointer bg-slate-950/50">
+            <div class="space-y-4">
+                <div id="html-drop-zone" class="border border-dashed border-neutral-700 hover:border-neutral-400 bg-neutral-950/40 rounded-md px-6 py-12 text-center transition-colors cursor-pointer">
                     <input type="file" id="html-file-input" class="hidden" accept=".html,.htm,.zip,text/html,application/zip,application/x-zip-compressed">
-                    <div class="w-14 h-14 rounded-2xl bg-slate-800 text-blue-400 flex items-center justify-center mx-auto mb-3.5">
-                        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-                        </svg>
-                    </div>
-                    <p id="html-file-label-primary" class="text-sm sm:text-base font-semibold text-slate-200">
-                        Tap to choose an HTML or .zip file, or drag and drop it here
+                    <p id="html-file-label-primary" class="text-sm font-medium text-neutral-200">
+                        Choose an HTML or .zip file, or drag and drop it here
                     </p>
-                    <p id="html-file-label-secondary" class="text-xs text-slate-400 mt-1.5">
-                        Supports .html, .htm, and .zip archives containing HTML pages or web projects
+                    <p id="html-file-label-secondary" class="text-xs text-neutral-500 mt-1.5 font-mono">
+                        .html .htm .zip
                     </p>
                 </div>
 
-                <!-- Entry HTML Selector (Shown when a .zip archive contains HTML files) -->
-                <div id="zip-html-entry-container" class="hidden p-4 rounded-xl bg-slate-950/80 border border-blue-500/30 space-y-2">
-                    <div class="flex items-center justify-between gap-2">
-                        <label for="zip-html-entry-select" class="text-xs font-semibold uppercase tracking-wider text-blue-300">
-                            ZIP Entry HTML File
-                        </label>
-                        <span id="zip-html-asset-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">
-                            ZIP Bundle
-                        </span>
+                <!-- English Entry Selector -->
+                <div id="zip-html-entry-container" class="hidden p-3.5 rounded-md border border-neutral-800 bg-neutral-950/60 space-y-2">
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                        <label for="zip-html-entry-select" class="text-neutral-300 font-medium">Entry HTML file</label>
+                        <span id="zip-html-asset-badge" class="font-mono text-neutral-500">ZIP</span>
                     </div>
-                    <select id="zip-html-entry-select" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 text-xs sm:text-sm font-mono focus:outline-none focus:border-blue-500"></select>
+                    <select id="zip-html-entry-select" class="w-full px-3 py-2 rounded-md bg-neutral-950/85 border border-neutral-800 focus:border-neutral-500 text-neutral-200 text-xs font-mono focus:outline-none"></select>
                 </div>
 
-                <!-- Runtime Options -->
-                <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
-                    <label class="flex items-start gap-3 cursor-pointer">
-                        <input type="checkbox" id="html-runner-shim-checkbox" checked class="mt-0.5 rounded border-slate-700 bg-slate-900 text-blue-500 focus:ring-blue-500">
-                        <span class="text-xs sm:text-sm text-slate-300">
-                            <strong class="text-slate-100 block">Enable iframe compatibility &amp; CDN failover</strong>
-                            Prevents sandbox storage/WakeLock crashes and reroutes blocked <code class="text-blue-400 font-mono">cdn.emulatorjs.org</code> links automatically.
-                        </span>
-                    </label>
-                </div>
+                <!-- Spansih/French Shim Checkbox -->
+                <label class="flex items-center gap-2.5 cursor-pointer py-1">
+                    <input type="checkbox" id="html-runner-shim-checkbox" checked class="accent-neutral-100 rounded border-neutral-700 bg-neutral-900">
+                    <span class="text-xs text-neutral-200 font-medium">safe mode</span>
+                </label>
 
-                <!-- Action Buttons -->
-                <div class="flex flex-col sm:flex-row gap-3">
-                    <button type="button" id="launch-html-runner-btn" disabled class="flex-1 py-3.5 px-6 rounded-xl font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed shadow-lg shadow-blue-600/20 disabled:shadow-none transition-all flex items-center justify-center gap-2">
-                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                            <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" />
-                        </svg>
-                        <span>Run HTML File</span>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <button type="button" id="launch-html-runner-btn" disabled class="flex-1 py-2.5 px-5 rounded-md text-sm font-medium bg-neutral-100 hover:bg-white text-neutral-950 disabled:bg-neutral-900/80 disabled:text-neutral-600 disabled:border disabled:border-neutral-800 disabled:cursor-not-allowed transition-colors">
+                        Run HTML File
                     </button>
-                    <button type="button" id="open-html-newtab-btn" disabled class="py-3.5 px-5 rounded-xl font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-slate-600 disabled:cursor-not-allowed border border-slate-700 transition-all text-sm">
+                    <button type="button" id="open-html-newtab-btn" disabled class="py-2.5 px-4 rounded-md text-sm font-medium border border-neutral-800 hover:border-neutral-600 bg-neutral-950/60 text-neutral-300 hover:text-white disabled:text-neutral-600 disabled:border-neutral-900 disabled:cursor-not-allowed transition-colors">
                         Open in New Tab
                     </button>
                 </div>
+            </div>
 
-                <div class="pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-400">
-                    <span>Runs locally in your browser via an isolated Blob URL.</span>
-                    <button type="button" id="back-to-launcher-link" class="text-indigo-400 hover:text-indigo-300 font-semibold transition-colors">
-                        &larr; Back to ROM Launcher
-                    </button>
-                </div>
+            <div class="pt-4 border-t border-neutral-800/80 flex items-center justify-end text-xs text-neutral-500">
+                <button type="button" id="back-to-launcher-link" class="text-neutral-300 hover:text-white transition-colors">
+                    &larr; ROM Launcher
+                </button>
             </div>
         </div>
     </section>
 
-    <!-- Separate Page: HTML File Runner Active Player View -->
-    <div id="html-runner-player-view" class="hidden flex-col w-full flex-1 min-h-0 bg-black">
-        <header class="h-12 bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between shrink-0">
-            <div class="flex items-center gap-3 truncate">
-                <span class="text-xs font-mono uppercase px-2 py-0.5 rounded bg-blue-600 text-white font-semibold">HTML</span>
-                <span id="active-html-runner-title" class="text-sm font-medium text-slate-200 truncate">Running HTML...</span>
+    <!-- Language Launcher Active Player View -->
+    <div id="html-runner-player-view" class="relative z-20 hidden flex-col w-full flex-1 min-h-0 bg-black">
+        <header class="h-11 bg-neutral-950 border-b border-neutral-800 px-4 flex items-center justify-between gap-3 shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="text-[11px] font-mono uppercase px-1.5 py-0.5 rounded border border-neutral-700 text-neutral-300 shrink-0">HTML</span>
+                <span id="active-html-runner-title" class="text-xs sm:text-sm text-neutral-200 truncate">Running...</span>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-                <button type="button" id="html-runner-fullscreen-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4m12-4v4h-4" />
-                    </svg>
+                <button type="button" id="html-runner-fullscreen-btn" class="px-2.5 py-1 rounded border border-neutral-800 hover:border-neutral-600 text-neutral-300 hover:text-white text-xs font-medium transition-colors">
                     <span id="html-runner-fullscreen-text">Fullscreen</span>
                 </button>
-                <button type="button" id="html-runner-newtab-active-btn" class="hidden sm:inline-flex px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors">
+                <button type="button" id="html-runner-newtab-active-btn" class="hidden sm:inline-flex px-2.5 py-1 rounded border border-neutral-800 hover:border-neutral-600 text-neutral-300 hover:text-white text-xs font-medium transition-colors">
                     New Tab
                 </button>
-                <button type="button" id="reset-html-runner-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors">
+                <button type="button" id="reset-html-runner-btn" class="px-2.5 py-1 rounded border border-neutral-800 hover:border-neutral-600 text-neutral-300 hover:text-white text-xs font-medium transition-colors">
                     Change HTML
                 </button>
             </div>
@@ -614,35 +508,17 @@
         </div>
     </div>
 
-    <!-- Separate Page: Dynamic Subdomain Project Opener Setup View -->
-    <section id="project-opener-view" aria-label="Dynamic Project Opener" class="hidden flex-1 flex-col items-center justify-center p-4 sm:p-6 md:p-8">
-        <div class="w-full max-w-3xl bg-slate-900/90 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden backdrop-blur-sm">
-            <!-- Header Banner -->
-            <div class="bg-slate-950/75 border-b border-slate-800 p-6 sm:p-8 relative">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div>
-                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-semibold tracking-wide uppercase mb-2.5">
-                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                            Subdomain Project Opener
-                        </div>
-                        <h1 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Open a Project Site</h1>
-                    </div>
-                    <div class="hidden sm:flex items-center justify-center w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 shrink-0">
-                        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
-                        </svg>
-                    </div>
-                </div>
-            </div>
+    <!-- Page 3: Dynamic Chemistry Project Opener Setup View -->
+    <section id="project-opener-view" aria-label="Project Opener" class="relative z-10 hidden flex-1 flex-col items-center justify-start px-4 sm:px-6 py-10 sm:py-14">
+        <div class="w-full max-w-2xl space-y-8">
+            <header>
+                <h1 class="text-xl sm:text-2xl font-semibold text-neutral-100 tracking-tight">Open a Project Site</h1>
+            </header>
 
-            <!-- Subdomain Input & Actions Body -->
-            <div class="p-6 sm:p-8 space-y-6">
-                <div>
-                    <label for="subdomain-input" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
-                        Enter Project Subdomain
-                    </label>
-                    <div class="flex flex-col sm:flex-row items-stretch rounded-xl bg-slate-950 border border-slate-700 focus-within:border-emerald-500 overflow-hidden transition-colors">
-                        <span class="hidden sm:inline-flex items-center px-3.5 bg-slate-900 border-r border-slate-800 text-slate-400 font-mono text-xs sm:text-sm select-none">
+            <div class="space-y-4">
+                <div class="space-y-2">
+                    <div class="flex flex-col sm:flex-row items-stretch rounded-md bg-neutral-950/80 border border-neutral-800 focus-within:border-neutral-500 overflow-hidden transition-colors">
+                        <span class="hidden sm:inline-flex items-center px-3 border-r border-neutral-800 text-neutral-500 font-mono text-xs select-none">
                             https://
                         </span>
                         <input
@@ -651,68 +527,60 @@
                             placeholder="type-anything"
                             autocomplete="off"
                             spellcheck="false"
-                            class="flex-1 min-w-0 px-4 py-3.5 bg-transparent text-slate-100 placeholder-slate-500 font-mono text-sm sm:text-base focus:outline-none"
+                            class="flex-1 min-w-0 px-3 py-2.5 bg-transparent text-neutral-100 placeholder-neutral-600 font-mono text-sm focus:outline-none"
                         >
-                        <span class="inline-flex items-center justify-between sm:justify-start px-3.5 py-2 sm:py-0 bg-slate-900/90 border-t sm:border-t-0 sm:border-l border-slate-800 text-emerald-400 font-mono text-xs sm:text-sm font-semibold select-none shrink-0">
-                            <span>.squeezebenz.shop</span>
+                        <span class="inline-flex items-center px-3 py-2 sm:py-0 border-t sm:border-t-0 sm:border-l border-neutral-800 text-neutral-400 font-mono text-xs select-none shrink-0">
+                            .squeezebenz.shop
                         </span>
                     </div>
                 </div>
 
-                <!-- Live Destination URL Preview -->
-                <div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div class="min-w-0">
-                        <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Destination URL</span>
-                        <span id="subdomain-preview-url" class="block font-mono text-xs sm:text-sm text-emerald-300 truncate mt-0.5">
-                            https://&lt;subdomain&gt;.squeezebenz.shop
-                        </span>
-                    </div>
-                    <button type="button" id="copy-subdomain-url-btn" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-slate-600 disabled:cursor-not-allowed border border-slate-700 text-slate-200 text-xs font-semibold transition-colors shrink-0">
+                <!-- Destination Formula Preview -->
+                <div class="px-3.5 py-2.5 rounded-md border border-neutral-800 bg-neutral-950/60 flex items-center justify-between gap-3">
+                    <span id="subdomain-preview-url" class="font-mono text-xs text-neutral-400 truncate min-w-0">
+                        https://&lt;subdomain&gt;.squeezebenz.shop
+                    </span>
+                    <button type="button" id="copy-subdomain-url-btn" disabled class="px-2.5 py-1 rounded border border-neutral-800 hover:border-neutral-600 disabled:text-neutral-600 disabled:border-neutral-900 disabled:cursor-not-allowed text-neutral-300 hover:text-white text-xs font-medium transition-colors shrink-0">
                         Copy Link
                     </button>
                 </div>
 
-                <!-- Action Buttons -->
-                <div class="flex flex-col sm:flex-row gap-3">
-                    <button type="button" id="open-subdomain-newtab-btn" disabled class="flex-1 py-3.5 px-6 rounded-xl font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed shadow-lg shadow-emerald-600/20 disabled:shadow-none transition-all flex items-center justify-center gap-2">
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <button type="button" id="open-subdomain-newtab-btn" disabled class="flex-1 py-2.5 px-5 rounded-md text-sm font-medium bg-neutral-100 hover:bg-white text-neutral-950 disabled:bg-neutral-900/80 disabled:text-neutral-600 disabled:border disabled:border-neutral-800 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-1.5">
                         <span>Open in New Tab</span>
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M9 7h8v8" />
                         </svg>
                     </button>
-                    <button type="button" id="open-subdomain-embed-btn" disabled class="py-3.5 px-5 rounded-xl font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-900 disabled:text-slate-600 disabled:cursor-not-allowed border border-slate-700 transition-all text-sm">
+                    <button type="button" id="open-subdomain-embed-btn" disabled class="py-2.5 px-4 rounded-md text-sm font-medium border border-neutral-800 hover:border-neutral-600 bg-neutral-950/60 text-neutral-300 hover:text-white disabled:text-neutral-600 disabled:border-neutral-900 disabled:cursor-not-allowed transition-colors">
                         Open Embedded
                     </button>
                 </div>
+            </div>
 
-                <div class="pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-400">
-                    <span>Press <kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Enter</kbd> to open in a new tab immediately.</span>
-                    <button type="button" id="project-back-to-launcher-link" class="text-indigo-400 hover:text-indigo-300 font-semibold transition-colors">
-                        &larr; Back to ROM Launcher
-                    </button>
-                </div>
+            <div class="pt-4 border-t border-neutral-800/80 flex items-center justify-end text-xs text-neutral-500">
+                <button type="button" id="project-back-to-launcher-link" class="text-neutral-300 hover:text-white transition-colors">
+                    &larr; ROM Launcher
+                </button>
             </div>
         </div>
     </section>
 
-    <!-- Separate Page: Dynamic Subdomain Embedded Viewer -->
-    <div id="project-opener-player-view" class="hidden flex-col w-full flex-1 min-h-0 bg-black">
-        <header class="h-12 bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between shrink-0 gap-3">
-            <div class="flex items-center gap-3 min-w-0">
-                <span class="text-xs font-mono uppercase px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold shrink-0">SITE</span>
-                <span id="active-project-url-title" class="text-xs sm:text-sm font-mono text-slate-200 truncate">https://squeezebenz.shop</span>
+    <!-- Language Opener Embedded Viewer -->
+    <div id="project-opener-player-view" class="relative z-20 hidden flex-col w-full flex-1 min-h-0 bg-black">
+        <header class="h-11 bg-neutral-950 border-b border-neutral-800 px-4 flex items-center justify-between gap-3 shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="text-[11px] font-mono uppercase px-1.5 py-0.5 rounded border border-neutral-700 text-neutral-300 shrink-0">SITE</span>
+                <span id="active-project-url-title" class="text-xs font-mono text-neutral-200 truncate">https://squeezebenz.shop</span>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-                <button type="button" id="project-fullscreen-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4m12-4v4h-4" />
-                    </svg>
+                <button type="button" id="project-fullscreen-btn" class="px-2.5 py-1 rounded border border-neutral-800 hover:border-neutral-600 text-neutral-300 hover:text-white text-xs font-medium transition-colors">
                     <span id="project-fullscreen-text">Fullscreen</span>
                 </button>
-                <a id="project-player-newtab-link" href="https://squeezebenz.shop" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold transition-colors">
+                <a id="project-player-newtab-link" href="https://squeezebenz.shop" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded border border-neutral-800 hover:border-neutral-600 text-neutral-300 hover:text-white text-xs font-medium transition-colors">
                     New Tab
                 </a>
-                <button type="button" id="reset-project-opener-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors">
+                <button type="button" id="reset-project-opener-btn" class="px-2.5 py-1 rounded border border-neutral-800 hover:border-neutral-600 text-neutral-300 hover:text-white text-xs font-medium transition-colors">
                     Change Site
                 </button>
             </div>
@@ -723,9 +591,9 @@
         </div>
     </div>
 
-    <!-- Site Footer -->
-    <footer id="site-footer" class="w-full bg-slate-900/90 border-t border-slate-800 px-4 py-3 text-center text-xs sm:text-sm text-slate-400 shrink-0">
-        <span>email <a href="mailto:gan732714@gmail.com" class="text-indigo-400 hover:text-indigo-300 underline underline-offset-2 font-medium transition-colors">gan732714@gmail.com</a> for suggestions and bug reports</span>
+    <!-- Minimal Footer -->
+    <footer id="site-footer" class="relative z-10 w-full border-t border-neutral-900 px-4 py-4 text-center text-xs text-neutral-500 shrink-0">
+        <span>email <a href="mailto:gan732714@gmail.com" class="text-neutral-300 hover:text-white underline underline-offset-2 transition-colors">gan732714@gmail.com</a> for suggestions and bug reports</span>
     </footer>
 
     <script>
@@ -733,21 +601,19 @@
             'use strict';
 
             // Application State
-            let activePage = 'launcher';
             let selectedCore = 'gba';
             let preparedSource = null;
             let psxBiosBlobUrl = null;
-            let psxBiosFileName = '';
             let preparedHtmlRunner = null;
             let activeHtmlRunnerBlobUrl = null;
             let toastTimer = null;
+            let activeLaunchToken = 0;
 
             const CDN_OFFICIAL = 'https://cdn.emulatorjs.org/stable/data/';
             const CDN_NIGHTLY = 'https://cdn.emulatorjs.org/nightly/data/';
             const CDN_UNPKG = 'https://unpkg.com/@kreijstal/emulatorjs@4.2.3-build.1/';
             const CDN_JSDELIVR = 'https://cdn.jsdelivr.net/npm/@kreijstal/emulatorjs@4.2.3-build.1/';
             const PROJECT_BASE_DOMAIN = 'squeezebenz.shop';
-
             const EXTENSION_TO_CORE = {
                 gb: 'gb',
                 gbc: 'gbc',
@@ -786,11 +652,11 @@
             };
 
             // DOM Elements
+            const meteorCanvas = document.getElementById('meteor-canvas');
             const siteFooter = document.getElementById('site-footer');
             const navPageLauncher = document.getElementById('nav-page-launcher');
             const navPageHtmlRunner = document.getElementById('nav-page-html-runner');
             const navPageProjectOpener = document.getElementById('nav-page-project-opener');
-
             const setupView = document.getElementById('setup-view');
             const emulatorView = document.getElementById('emulator-view');
             const gameContainer = document.getElementById('game');
@@ -832,18 +698,21 @@
             const fullscreenBtnText = document.getElementById('fullscreen-btn-text');
             const resetLauncherBtn = document.getElementById('reset-launcher-btn');
 
-            // User Guide Modal Elements
             const openGuideBtn = document.getElementById('open-guide-btn');
             const userGuideModal = document.getElementById('user-guide-modal');
             const closeGuideXBtn = document.getElementById('close-guide-x-btn');
             const closeGuideBtn = document.getElementById('close-guide-btn');
 
-            // Fullscreen Error Banner Elements
+            const titleScreenModal = document.getElementById('title-screen-modal');
+            const titleScreenCard = document.getElementById('title-screen-card');
+            const openTitleBtn = document.getElementById('open-title-btn');
+            const closeTitleXBtn = document.getElementById('close-title-x-btn');
+            const closeTitleBtn = document.getElementById('close-title-btn');
+
             const fullscreenErrorBanner = document.getElementById('fullscreen-error-banner');
             const fullscreenErrorText = document.getElementById('fullscreen-error-text');
             const dismissFullscreenErrorBtn = document.getElementById('dismiss-fullscreen-error-btn');
 
-            // HTML Launcher Elements
             const htmlRunnerView = document.getElementById('html-runner-view');
             const htmlRunnerPlayerView = document.getElementById('html-runner-player-view');
             const htmlDropZone = document.getElementById('html-drop-zone');
@@ -864,7 +733,6 @@
             const resetHtmlRunnerBtn = document.getElementById('reset-html-runner-btn');
             const standaloneHtmlFrame = document.getElementById('standalone-html-frame');
 
-            // Project Opener Elements
             const projectOpenerView = document.getElementById('project-opener-view');
             const projectOpenerPlayerView = document.getElementById('project-opener-player-view');
             const subdomainInput = document.getElementById('subdomain-input');
@@ -880,6 +748,230 @@
             const resetProjectOpenerBtn = document.getElementById('reset-project-opener-btn');
             const projectOpenerFrame = document.getElementById('project-opener-frame');
 
+            // =================================================================
+            // Monochrome Meteor Shower Background
+            // =================================================================
+            const meteorCtx = meteorCanvas ? meteorCanvas.getContext('2d') : null;
+            let meteorsEnabled = true;
+            let meteorRafId = null;
+            let meteorWidth = 0;
+            let meteorHeight = 0;
+            let meteorLastTime = 0;
+            let meteorStars = [];
+            let meteors = [];
+
+            function randomBetween(min, max) {
+                return min + Math.random() * (max - min);
+            }
+
+            function initMeteorStars() {
+                const count = Math.max(28, Math.min(64, Math.round((meteorWidth * meteorHeight) / 24000)));
+                meteorStars = [];
+                for (let i = 0; i < count; i++) {
+                    meteorStars.push({
+                        x: Math.random() * meteorWidth,
+                        y: Math.random() * meteorHeight,
+                        radius: randomBetween(0.6, 1.35),
+                        baseAlpha: randomBetween(0.12, 0.34),
+                        phase: Math.random() * Math.PI * 2,
+                        twinkleSpeed: randomBetween(0.9, 2.4)
+                    });
+                }
+            }
+
+            function createMeteor(scatterAcrossScreen) {
+                const angle = randomBetween(Math.PI * 0.17, Math.PI * 0.23);
+                const dirX = -Math.cos(angle);
+                const dirY = Math.sin(angle);
+                const isBright = Math.random() < 0.32;
+                const len = isBright ? randomBetween(140, 220) : randomBetween(75, 145);
+                const speed = isBright ? randomBetween(520, 760) : randomBetween(310, 520);
+                let x = 0;
+                let y = 0;
+                let delay = 0;
+
+                if (scatterAcrossScreen) {
+                    x = randomBetween(-40, meteorWidth + 160);
+                    y = randomBetween(-80, meteorHeight * 0.85);
+                    delay = 0;
+                } else {
+                    if (Math.random() < 0.6) {
+                        x = randomBetween(meteorWidth * 0.1, meteorWidth + 180);
+                        y = -randomBetween(15, 120);
+                    } else {
+                        x = meteorWidth + randomBetween(15, 120);
+                        y = randomBetween(-40, meteorHeight * 0.65);
+                    }
+                    delay = randomBetween(0.05, 1.1);
+                }
+
+                return {
+                    x: x,
+                    y: y,
+                    dirX: dirX,
+                    dirY: dirY,
+                    len: len,
+                    speed: speed,
+                    width: isBright ? randomBetween(1.2, 1.7) : randomBetween(0.75, 1.15),
+                    alpha: isBright ? randomBetween(0.55, 0.8) : randomBetween(0.28, 0.48),
+                    delay: delay
+                };
+            }
+
+            function syncMeteorCount(scatterInitial) {
+                const targetCount = Math.max(14, Math.min(26, Math.round(meteorWidth / 65)));
+                if (scatterInitial || meteors.length === 0) {
+                    meteors = [];
+                    for (let i = 0; i < targetCount; i++) {
+                        meteors.push(createMeteor(true));
+                    }
+                    return;
+                }
+                while (meteors.length < targetCount) {
+                    meteors.push(createMeteor(false));
+                }
+                if (meteors.length > targetCount) {
+                    meteors.length = targetCount;
+                }
+            }
+
+            function resizeMeteorCanvas(forceScatter) {
+                if (!meteorCanvas || !meteorCtx) return;
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const nextW = window.innerWidth || document.documentElement.clientWidth || 1024;
+                const nextH = window.innerHeight || document.documentElement.clientHeight || 768;
+                const sizeChanged = nextW !== meteorWidth || nextH !== meteorHeight;
+
+                meteorWidth = nextW;
+                meteorHeight = nextH;
+                meteorCanvas.width = Math.max(1, Math.floor(meteorWidth * dpr));
+                meteorCanvas.height = Math.max(1, Math.floor(meteorHeight * dpr));
+                meteorCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                if (sizeChanged || forceScatter || meteorStars.length === 0) {
+                    initMeteorStars();
+                    syncMeteorCount(Boolean(forceScatter) || meteors.length === 0);
+                }
+            }
+
+            function drawMeteorScene(timeSec, dt) {
+                if (!meteorCtx) return;
+                meteorCtx.clearRect(0, 0, meteorWidth, meteorHeight);
+
+                // Subtle twinkling dust stars
+                for (let s = 0; s < meteorStars.length; s++) {
+                    const star = meteorStars[s];
+                    const pulse = 0.65 + 0.35 * Math.sin(timeSec * star.twinkleSpeed + star.phase);
+                    meteorCtx.fillStyle = 'rgba(235, 235, 235, ' + (star.baseAlpha * pulse).toFixed(3) + ')';
+                    meteorCtx.beginPath();
+                    meteorCtx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+                    meteorCtx.fill();
+                }
+
+                // Diagonal shooting meteors
+                for (let i = 0; i < meteors.length; i++) {
+                    const m = meteors[i];
+                    if (dt > 0) {
+                        if (m.delay > 0) {
+                            m.delay -= dt;
+                            continue;
+                        }
+                        m.x += m.dirX * m.speed * dt;
+                        m.y += m.dirY * m.speed * dt;
+
+                        if (m.x + m.len < -80 || m.y - m.len > meteorHeight + 80) {
+                            meteors[i] = createMeteor(false);
+                            continue;
+                        }
+                    }
+
+                    const tailX = m.x - m.dirX * m.len;
+                    const tailY = m.y - m.dirY * m.len;
+                    const grad = meteorCtx.createLinearGradient(tailX, tailY, m.x, m.y);
+                    grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+                    grad.addColorStop(0.68, 'rgba(235, 235, 235, ' + (m.alpha * 0.28).toFixed(3) + ')');
+                    grad.addColorStop(1, 'rgba(250, 250, 250, ' + m.alpha.toFixed(3) + ')');
+
+                    meteorCtx.strokeStyle = grad;
+                    meteorCtx.lineWidth = m.width;
+                    meteorCtx.lineCap = 'round';
+                    meteorCtx.beginPath();
+                    meteorCtx.moveTo(tailX, tailY);
+                    meteorCtx.lineTo(m.x, m.y);
+                    meteorCtx.stroke();
+
+                    // Soft tiny meteor head halo
+                    meteorCtx.fillStyle = 'rgba(255, 255, 255, ' + (m.alpha * 0.2).toFixed(3) + ')';
+                    meteorCtx.beginPath();
+                    meteorCtx.arc(m.x, m.y, m.width * 2.5, 0, Math.PI * 2);
+                    meteorCtx.fill();
+
+                    // Crisp meteor head core
+                    meteorCtx.fillStyle = 'rgba(255, 255, 255, ' + Math.min(0.9, m.alpha * 1.45).toFixed(3) + ')';
+                    meteorCtx.beginPath();
+                    meteorCtx.arc(m.x, m.y, m.width * 0.85, 0, Math.PI * 2);
+                    meteorCtx.fill();
+                }
+            }
+
+            function stopMeteorLoop() {
+                if (meteorRafId !== null) {
+                    window.cancelAnimationFrame(meteorRafId);
+                    meteorRafId = null;
+                }
+                meteorLastTime = 0;
+            }
+
+            function stepMeteorShower(timestamp) {
+                if (!meteorsEnabled || document.hidden) {
+                    meteorRafId = null;
+                    return;
+                }
+                if (!meteorLastTime) {
+                    meteorLastTime = timestamp;
+                }
+                const dt = Math.min(0.05, Math.max(0.008, (timestamp - meteorLastTime) / 1000));
+                meteorLastTime = timestamp;
+
+                drawMeteorScene(timestamp / 1000, dt);
+                meteorRafId = window.requestAnimationFrame(stepMeteorShower);
+            }
+
+            function startMeteorLoop() {
+                if (!meteorCanvas || !meteorCtx || !meteorsEnabled) return;
+                resizeMeteorCanvas(false);
+                if (document.hidden || meteorRafId !== null) return;
+                meteorLastTime = 0;
+                meteorRafId = window.requestAnimationFrame(stepMeteorShower);
+            }
+
+            function setMeteorShowerVisible(visible) {
+                meteorsEnabled = Boolean(visible);
+                if (!meteorCanvas || !meteorCtx) return;
+
+                if (!meteorsEnabled) {
+                    stopMeteorLoop();
+                    meteorCtx.clearRect(0, 0, meteorWidth, meteorHeight);
+                    meteorCanvas.classList.add('hidden');
+                } else {
+                    meteorCanvas.classList.remove('hidden');
+                    startMeteorLoop();
+                }
+            }
+
+            window.addEventListener('resize', function () {
+                if (!meteorsEnabled) return;
+                resizeMeteorCanvas(false);
+            });
+
+            document.addEventListener('visibilitychange', function () {
+                if (document.hidden) {
+                    stopMeteorLoop();
+                } else if (meteorsEnabled) {
+                    startMeteorLoop();
+                }
+            });
+
             // Toast Notification
             function showToast(message, type) {
                 const toast = document.getElementById('toast');
@@ -888,24 +980,26 @@
                 if (!toast || !toastMessage) return;
 
                 toastMessage.textContent = message;
-                if (type === 'success') {
-                    toastIcon.className = 'text-emerald-400 shrink-0';
-                } else if (type === 'warn') {
-                    toastIcon.className = 'text-amber-400 shrink-0';
-                } else if (type === 'error') {
-                    toastIcon.className = 'text-rose-400 shrink-0';
-                } else {
-                    toastIcon.className = 'text-indigo-400 shrink-0';
+                if (toastIcon) {
+                    if (type === 'success') {
+                        toastIcon.className = 'w-1.5 h-1.5 rounded-full bg-neutral-100 shrink-0';
+                    } else if (type === 'warn') {
+                        toastIcon.className = 'w-1.5 h-1.5 rounded-full bg-amber-300 shrink-0';
+                    } else if (type === 'error') {
+                        toastIcon.className = 'w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0';
+                    } else {
+                        toastIcon.className = 'w-1.5 h-1.5 rounded-full bg-neutral-400 shrink-0';
+                    }
                 }
 
-                toast.classList.remove('translate-y-20', 'opacity-0');
+                toast.classList.remove('translate-y-6', 'opacity-0');
                 if (toastTimer) clearTimeout(toastTimer);
                 toastTimer = setTimeout(function () {
-                    toast.classList.add('translate-y-20', 'opacity-0');
-                }, 4400);
+                    toast.classList.add('translate-y-6', 'opacity-0');
+                }, 4000);
             }
 
-            // Copy Text Safely (works in sandboxed iframes, GitHub Pages, and Vercel)
+            // Copy Helper (compatible with sandboxed iframes, GitHub Pages, and Vercel)
             function copyTextToClipboard(text, successMsg) {
                 if (!text) return;
                 const textarea = document.createElement('textarea');
@@ -917,24 +1011,24 @@
                 textarea.select();
                 try {
                     document.execCommand('copy');
-                    showToast(successMsg || 'Copied to clipboard!', 'success');
+                    showToast(successMsg || 'Copied to clipboard.', 'success');
                 } catch (_) {
                     if (navigator.clipboard && navigator.clipboard.writeText) {
                         navigator.clipboard.writeText(text).then(function () {
-                            showToast(successMsg || 'Copied to clipboard!', 'success');
+                            showToast(successMsg || 'Copied to clipboard.', 'success');
                         }).catch(function () {
-                            showToast('Unable to copy automatically. Please copy manually.', 'warn');
+                            showToast('Unable to copy automatically.', 'warn');
                         });
                     } else {
-                        showToast('Unable to copy automatically. Please copy manually.', 'warn');
+                        showToast('Unable to copy automatically.', 'warn');
                     }
                 }
                 document.body.removeChild(textarea);
             }
 
-            // Fullscreen Error Banner & Cross-Browser Toggle
+            // Fullscreen Controls
             function showFullscreenError(reason) {
-                const msg = reason || 'Fullscreen mode is blocked or unsupported in this browser/frame.';
+                const msg = reason || 'Fullscreen is unavailable in this browser or frame.';
                 if (fullscreenErrorText) fullscreenErrorText.textContent = msg;
                 if (fullscreenErrorBanner) fullscreenErrorBanner.classList.remove('hidden');
                 showToast(msg, 'error');
@@ -962,21 +1056,28 @@
                 if (projectFullscreenText) projectFullscreenText.textContent = label;
             }
 
-            async function toggleFullscreen(targetElement) {
+            function toggleFullscreen(targetElement) {
                 hideFullscreenError();
                 const el = targetElement || document.documentElement;
                 const activeFs = getFullscreenElement();
 
+                function handleFullscreenError(err) {
+                    const detail = (err && err.message) ? ' (' + err.message + ')' : '';
+                    showFullscreenError('Cannot enter fullscreen' + detail + '. Try opening in a new tab.');
+                    updateFullscreenButtons();
+                }
+
                 try {
+                    let result;
                     if (activeFs) {
                         if (document.exitFullscreen) {
-                            await document.exitFullscreen();
+                            result = document.exitFullscreen();
                         } else if (document.webkitExitFullscreen) {
-                            document.webkitExitFullscreen();
+                            result = document.webkitExitFullscreen();
                         } else if (document.mozCancelFullScreen) {
-                            document.mozCancelFullScreen();
+                            result = document.mozCancelFullScreen();
                         } else if (document.msExitFullscreen) {
-                            document.msExitFullscreen();
+                            result = document.msExitFullscreen();
                         }
                     } else {
                         const req = el.requestFullscreen ||
@@ -986,18 +1087,21 @@
 
                         if (!req) {
                             showFullscreenError('Fullscreen is not supported by this browser.');
+                            updateFullscreenButtons();
                             return;
                         }
-                        const promise = req.call(el);
-                        if (promise && typeof promise.then === 'function') {
-                            await promise;
-                        }
+                        result = req.call(el);
+                    }
+
+                    if (result && typeof result.then === 'function') {
+                        result.then(function () {
+                            updateFullscreenButtons();
+                        }).catch(handleFullscreenError);
+                    } else {
+                        updateFullscreenButtons();
                     }
                 } catch (err) {
-                    const detail = (err && err.message) ? ' (' + err.message + ')' : '';
-                    showFullscreenError('Cannot enter fullscreen mode' + detail + '. Try opening in a new tab.');
-                } finally {
-                    updateFullscreenButtons();
+                    handleFullscreenError(err);
                 }
             }
 
@@ -1005,26 +1109,12 @@
                 document.addEventListener(evt, updateFullscreenButtons);
             });
 
-            if (dismissFullscreenErrorBtn) {
-                dismissFullscreenErrorBtn.addEventListener('click', hideFullscreenError);
-            }
-            if (fullscreenBtn) {
-                fullscreenBtn.addEventListener('click', function () {
-                    toggleFullscreen(emulatorView);
-                });
-            }
-            if (htmlRunnerFullscreenBtn) {
-                htmlRunnerFullscreenBtn.addEventListener('click', function () {
-                    toggleFullscreen(htmlRunnerPlayerView);
-                });
-            }
-            if (projectFullscreenBtn) {
-                projectFullscreenBtn.addEventListener('click', function () {
-                    toggleFullscreen(projectOpenerPlayerView);
-                });
-            }
+            if (dismissFullscreenErrorBtn) dismissFullscreenErrorBtn.addEventListener('click', hideFullscreenError);
+            if (fullscreenBtn) fullscreenBtn.addEventListener('click', function () { toggleFullscreen(emulatorView); });
+            if (htmlRunnerFullscreenBtn) htmlRunnerFullscreenBtn.addEventListener('click', function () { toggleFullscreen(htmlRunnerPlayerView); });
+            if (projectFullscreenBtn) projectFullscreenBtn.addEventListener('click', function () { toggleFullscreen(projectOpenerPlayerView); });
 
-            // User Guide Modal Controls
+            // User Guide Modal
             function openUserGuide() {
                 if (userGuideModal) userGuideModal.classList.remove('hidden');
             }
@@ -1040,16 +1130,58 @@
                     if (e.target === userGuideModal) closeUserGuide();
                 });
             }
+
+            // Title Screen Modal
+            let isTitleScreenClosing = false;
+            function openTitleScreen() {
+                if (!titleScreenModal) return;
+                isTitleScreenClosing = false;
+                titleScreenModal.classList.remove('hidden', 'pointer-events-none');
+                // Trigger reflow so the fade-in transition plays cleanly
+                void titleScreenModal.offsetWidth;
+                titleScreenModal.classList.remove('opacity-0');
+                titleScreenModal.classList.add('opacity-100');
+                if (titleScreenCard) {
+                    titleScreenCard.classList.remove('opacity-0', 'scale-95', 'translate-y-2');
+                    titleScreenCard.classList.add('opacity-100', 'scale-100', 'translate-y-0');
+                }
+            }
+
+            function closeTitleScreen() {
+                if (!titleScreenModal || isTitleScreenClosing || titleScreenModal.classList.contains('hidden')) return;
+                isTitleScreenClosing = true;
+                titleScreenModal.classList.remove('opacity-100');
+                titleScreenModal.classList.add('opacity-0', 'pointer-events-none');
+                if (titleScreenCard) {
+                    titleScreenCard.classList.remove('opacity-100', 'scale-100', 'translate-y-0');
+                    titleScreenCard.classList.add('opacity-0', 'scale-95', 'translate-y-2');
+                }
+                setTimeout(function () {
+                    titleScreenModal.classList.add('hidden');
+                }, 200);
+            }
+            if (openTitleBtn) openTitleBtn.addEventListener('click', openTitleScreen);
+            if (closeTitleXBtn) closeTitleXBtn.addEventListener('click', closeTitleScreen);
+            if (closeTitleBtn) closeTitleBtn.addEventListener('click', closeTitleScreen);
+            if (titleScreenModal) {
+                titleScreenModal.addEventListener('click', function (e) {
+                    if (e.target === titleScreenModal) closeTitleScreen();
+                });
+            }
+
             document.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape' && userGuideModal && !userGuideModal.classList.contains('hidden')) {
-                    closeUserGuide();
+                if (e.key === 'Escape') {
+                    if (titleScreenModal && !titleScreenModal.classList.contains('hidden')) {
+                        closeTitleScreen();
+                    } else if (userGuideModal && !userGuideModal.classList.contains('hidden')) {
+                        closeUserGuide();
+                    }
                 }
             });
 
-            // Page Navigation Helpers
+            // Page Navigation
             function setFooterVisible(visible) {
-                if (!siteFooter) return;
-                siteFooter.classList.toggle('hidden', !visible);
+                if (siteFooter) siteFooter.classList.toggle('hidden', !visible);
             }
 
             function hideAllPageViews() {
@@ -1060,44 +1192,37 @@
                 });
             }
 
-            function setNavTabActive(tabBtn, isActive, activeBgClass) {
+            function setNavTabActive(tabBtn, isActive) {
                 if (!tabBtn) return;
                 tabBtn.setAttribute('aria-selected', isActive ? 'true' : 'false');
                 if (isActive) {
-                    tabBtn.className = 'px-2.5 sm:px-3 py-1 rounded-lg ' + activeBgClass + ' text-white text-xs sm:text-sm font-semibold transition-colors';
+                    tabBtn.className = 'py-3 text-xs sm:text-sm font-medium text-neutral-100 border-b-2 border-neutral-100 transition-colors whitespace-nowrap';
                 } else {
-                    tabBtn.className = 'px-2.5 sm:px-3 py-1 rounded-lg text-slate-400 hover:text-slate-200 text-xs sm:text-sm font-semibold transition-colors';
+                    tabBtn.className = 'py-3 text-xs sm:text-sm font-medium text-neutral-500 hover:text-neutral-200 border-b-2 border-transparent transition-colors whitespace-nowrap';
                 }
             }
 
             function navigateToPage(page, skipHistoryUpdate) {
-                activePage = page;
+                ++activeLaunchToken;
                 hideAllPageViews();
                 hideFullscreenError();
 
-                setNavTabActive(navPageLauncher, page === 'launcher', 'bg-indigo-600');
-                setNavTabActive(navPageHtmlRunner, page === 'html-runner', 'bg-blue-600');
-                setNavTabActive(navPageProjectOpener, page === 'project-opener', 'bg-emerald-600');
+                setNavTabActive(navPageLauncher, page === 'launcher');
+                setNavTabActive(navPageHtmlRunner, page === 'html-runner');
+                setNavTabActive(navPageProjectOpener, page === 'project-opener');
 
-                if (page === 'launcher') {
-                    if (setupView) {
-                        setupView.classList.remove('hidden');
-                        setupView.classList.add('flex');
-                    }
-                    setFooterVisible(true);
-                } else if (page === 'html-runner') {
-                    if (htmlRunnerView) {
-                        htmlRunnerView.classList.remove('hidden');
-                        htmlRunnerView.classList.add('flex');
-                    }
-                    setFooterVisible(true);
-                } else if (page === 'project-opener') {
-                    if (projectOpenerView) {
-                        projectOpenerView.classList.remove('hidden');
-                        projectOpenerView.classList.add('flex');
-                    }
-                    setFooterVisible(true);
+                if (page === 'launcher' && setupView) {
+                    setupView.classList.remove('hidden');
+                    setupView.classList.add('flex');
+                } else if (page === 'html-runner' && htmlRunnerView) {
+                    htmlRunnerView.classList.remove('hidden');
+                    htmlRunnerView.classList.add('flex');
+                } else if (page === 'project-opener' && projectOpenerView) {
+                    projectOpenerView.classList.remove('hidden');
+                    projectOpenerView.classList.add('flex');
                 }
+                setFooterVisible(true);
+                setMeteorShowerVisible(true);
 
                 if (!skipHistoryUpdate) {
                     try {
@@ -1114,58 +1239,54 @@
             if (backToLauncherLink) backToLauncherLink.addEventListener('click', function () { navigateToPage('launcher'); });
             if (projectBackToLauncherLink) projectBackToLauncherLink.addEventListener('click', function () { navigateToPage('launcher'); });
 
-            function syncRouteFromHash() {
-                const hash = (window.location.hash || '').replace(/^#/, '').toLowerCase();
-                let queryPage = '';
+            function syncRouteFromLocation() {
+                let pageParam = '';
                 try {
                     const params = new URLSearchParams(window.location.search || '');
-                    queryPage = (params.get('page') || '').toLowerCase();
+                    pageParam = (params.get('page') || '').toLowerCase();
+                    const coreParam = (params.get('core') || '').toLowerCase();
+                    const romParam = params.get('rom') || '';
+                    if (coreParam && CORE_TO_WASM_PREFIX[coreParam]) {
+                        selectCore(coreParam, false);
+                    }
+                    if (romParam && romUrlInput) {
+                        romUrlInput.value = romParam;
+                        updateCodePreview();
+                    }
                 } catch (_) {}
 
-                const route = hash || queryPage;
-                if (route === 'html-runner' || route === 'html-launcher') {
+                const hash = (window.location.hash || '').replace(/^#/, '').toLowerCase();
+                const target = hash || pageParam;
+
+                if (target === 'html-runner' || target === 'html-launcher') {
                     navigateToPage('html-runner', true);
-                } else if (route === 'project-opener') {
+                } else if (target === 'project-opener') {
                     navigateToPage('project-opener', true);
                 } else {
                     navigateToPage('launcher', true);
                 }
             }
 
-            window.addEventListener('hashchange', syncRouteFromHash);
+            window.addEventListener('hashchange', syncRouteFromLocation);
 
-            // Core Selection, Nintendo 3DS Info & PS1 BIOS Helpers
+            // Core Selection & BIOS Controls
             function selectCore(core, isAutoDetected) {
                 selectedCore = core;
                 coreButtons.forEach(function (btn) {
                     const isMatch = btn.dataset.core === core;
-                    const badge = btn.querySelector('span.font-mono');
+                    const codeEl = btn.querySelector('.core-code');
                     if (isMatch) {
-                        btn.classList.add('active', 'border-2', 'border-indigo-500', 'bg-indigo-500/10');
-                        btn.classList.remove('border', 'border-slate-700/80', 'bg-slate-800/50');
-                        if (badge) {
-                            badge.classList.add('border-indigo-500/40');
-                            badge.classList.remove('border-slate-800');
-                        }
+                        btn.className = 'core-btn active text-left px-3 py-2.5 rounded-md border border-neutral-100 bg-neutral-100 text-neutral-950 transition-colors focus:outline-none';
+                        if (codeEl) codeEl.className = 'core-code block text-xs font-mono text-neutral-600 mt-0.5';
                     } else {
-                        btn.classList.remove('active', 'border-2', 'border-indigo-500', 'bg-indigo-500/10');
-                        btn.classList.add('border', 'border-slate-700/80', 'bg-slate-800/50');
-                        if (badge) {
-                            badge.classList.remove('border-indigo-500/40');
-                            badge.classList.add('border-slate-800');
-                        }
+                        btn.className = 'core-btn text-left px-3 py-2.5 rounded-md border border-neutral-800 bg-neutral-950/55 text-neutral-300 hover:border-neutral-600 hover:text-neutral-100 transition-colors focus:outline-none';
+                        if (codeEl) codeEl.className = 'core-code block text-xs font-mono text-neutral-500 mt-0.5';
                     }
                 });
 
-                if (n3dsInfoPanel) {
-                    n3dsInfoPanel.classList.toggle('hidden', core !== '3ds');
-                }
-                if (psxBiosPanel) {
-                    psxBiosPanel.classList.toggle('hidden', core !== 'psx');
-                }
-                if (autoDetectBadge) {
-                    autoDetectBadge.classList.toggle('hidden', !isAutoDetected);
-                }
+                if (psxBiosPanel) psxBiosPanel.classList.toggle('hidden', core !== 'psx');
+                if (n3dsInfoPanel) n3dsInfoPanel.classList.toggle('hidden', core !== '3ds');
+                if (autoDetectBadge) autoDetectBadge.classList.toggle('hidden', !isAutoDetected);
                 updateCodePreview();
             }
 
@@ -1175,19 +1296,43 @@
                 });
             });
 
+            function normalizeGitHubRomUrl(url) {
+                if (!url) return '';
+                const trimmed = url.trim();
+                const ghBlobMatch = trimmed.match(/^https?:\/\/github\.com\/([^\/]+)\/([^\/]+)\/(?:blob|raw)\/([^\/]+)\/(.+)$/i);
+                if (ghBlobMatch) {
+                    return 'https://raw.githubusercontent.com/' + ghBlobMatch[1] + '/' + ghBlobMatch[2] + '/' + ghBlobMatch[3] + '/' + ghBlobMatch[4];
+                }
+                return trimmed;
+            }
+
+            // Resolve relative paths cleanly on both GitHub Pages subpaths and Vercel roots
+            function resolveDeploymentAssetUrl(rawUrl) {
+                const normalized = normalizeGitHubRomUrl(rawUrl);
+                if (!normalized) return '';
+                if (/^(?:https?:|blob:|data:)/i.test(normalized)) {
+                    return normalized;
+                }
+                try {
+                    if (/^https?:$/i.test(window.location.protocol)) {
+                        return new URL(normalized, document.baseURI).href;
+                    }
+                } catch (_) {}
+                return normalized;
+            }
+
             function getActiveBiosUrl() {
                 if (selectedCore !== 'psx') return '';
                 if (psxBiosBlobUrl) return psxBiosBlobUrl;
                 const raw = psxBiosUrlInput ? psxBiosUrlInput.value.trim() : '';
-                return normalizeGitHubRomUrl(raw);
+                return resolveDeploymentAssetUrl(raw);
             }
 
             function clearPsxBios() {
                 if (psxBiosBlobUrl) {
-                    URL.revokeObjectURL(psxBiosBlobUrl);
+                    try { URL.revokeObjectURL(psxBiosBlobUrl); } catch (_) {}
                     psxBiosBlobUrl = null;
                 }
-                psxBiosFileName = '';
                 if (psxBiosFileInput) psxBiosFileInput.value = '';
                 if (psxBiosUrlInput) {
                     psxBiosUrlInput.value = '';
@@ -1207,7 +1352,6 @@
                     if (!file) return;
                     if (psxBiosBlobUrl) URL.revokeObjectURL(psxBiosBlobUrl);
                     psxBiosBlobUrl = URL.createObjectURL(file);
-                    psxBiosFileName = file.name;
                     selectPsxBiosBtn.textContent = 'BIOS: ' + file.name;
                     if (psxBiosUrlInput) {
                         psxBiosUrlInput.value = file.name;
@@ -1218,55 +1362,27 @@
                 });
             }
 
-            if (clearPsxBiosBtn) {
-                clearPsxBiosBtn.addEventListener('click', clearPsxBios);
-            }
-            if (psxBiosUrlInput) {
-                psxBiosUrlInput.addEventListener('input', updateCodePreview);
-            }
+            if (clearPsxBiosBtn) clearPsxBiosBtn.addEventListener('click', clearPsxBios);
+            if (psxBiosUrlInput) psxBiosUrlInput.addEventListener('input', updateCodePreview);
 
-            // Tab Switcher (Local File vs Hosted URL)
+            // Local File vs URL / HTML Mode Tabs
             if (tabLocal && tabUrl) {
                 tabLocal.addEventListener('click', function () {
-                    tabLocal.className = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-indigo-500 text-indigo-400 transition-colors';
-                    tabUrl.className = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-colors';
+                    tabLocal.className = 'pb-2.5 text-xs sm:text-sm font-medium border-b-2 border-neutral-100 text-neutral-100 transition-colors';
+                    tabUrl.className = 'pb-2.5 text-xs sm:text-sm font-medium border-b-2 border-transparent text-neutral-500 hover:text-neutral-200 transition-colors';
                     panelLocal.classList.remove('hidden');
                     panelUrl.classList.add('hidden');
                 });
                 tabUrl.addEventListener('click', function () {
-                    tabUrl.className = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-indigo-500 text-indigo-400 transition-colors';
-                    tabLocal.className = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-colors';
+                    tabUrl.className = 'pb-2.5 text-xs sm:text-sm font-medium border-b-2 border-neutral-100 text-neutral-100 transition-colors';
+                    tabLocal.className = 'pb-2.5 text-xs sm:text-sm font-medium border-b-2 border-transparent text-neutral-500 hover:text-neutral-200 transition-colors';
                     panelUrl.classList.remove('hidden');
                     panelLocal.classList.add('hidden');
                     updateCodePreview();
                 });
             }
 
-            // URL Normalization & CDN Failover Resolution (GitHub Pages & Vercel Safe)
-            function normalizeGitHubRomUrl(url) {
-                if (!url) return '';
-                const trimmed = url.trim();
-                const ghBlobOrRawMatch = trimmed.match(/^https?:\/\/github\.com\/([^\/]+)\/([^\/]+)\/(?:blob|raw)\/([^\/]+)\/(.+)$/i);
-                if (ghBlobOrRawMatch) {
-                    return 'https://raw.githubusercontent.com/' + ghBlobOrRawMatch[1] + '/' + ghBlobOrRawMatch[2] + '/' + ghBlobOrRawMatch[3] + '/' + ghBlobOrRawMatch[4];
-                }
-                return trimmed;
-            }
-
-            // Resolve relative paths (e.g. "roms/game.gba") against document.baseURI so GitHub Pages subpaths & Vercel roots both resolve accurately
-            function resolveDeploymentAssetUrl(url) {
-                const normalized = normalizeGitHubRomUrl(url);
-                if (!normalized) return '';
-                if (/^(?:https?:|blob:|data:)/i.test(normalized)) {
-                    return normalized;
-                }
-                try {
-                    return new URL(normalized, document.baseURI).href;
-                } catch (_) {
-                    return normalized;
-                }
-            }
-
+            // CDN Mirror Ordering & CORS-Safe Probe
             function getOrderedCdnMirrors(preference) {
                 if (preference === 'jsdelivr') {
                     return [CDN_UNPKG, CDN_JSDELIVR, CDN_OFFICIAL, CDN_NIGHTLY];
@@ -1277,52 +1393,61 @@
                 return [CDN_OFFICIAL, CDN_NIGHTLY, CDN_UNPKG, CDN_JSDELIVR];
             }
 
-            // Preflight-safe CORS probe (no custom Range header so GitHub Pages, Vercel & CDNs don't reject OPTIONS)
-            async function probeCorsAsset(url, timeoutMs) {
-                const controller = new AbortController();
-                const timer = setTimeout(function () {
+            function probeCorsAsset(url, timeoutMs) {
+                const hasAbort = typeof AbortController !== 'undefined';
+                const controller = hasAbort ? new AbortController() : null;
+                const timer = controller ? setTimeout(function () {
                     controller.abort();
-                }, timeoutMs || 4500);
+                }, timeoutMs || 4500) : null;
+                const opts = {
+                    method: 'GET',
+                    mode: 'cors',
+                    cache: 'no-store'
+                };
+                if (controller) opts.signal = controller.signal;
+
                 try {
-                    const res = await fetch(url, {
-                        method: 'GET',
-                        mode: 'cors',
-                        cache: 'no-store',
-                        signal: controller.signal
+                    return fetch(url, opts).then(function (res) {
+                        if (timer) clearTimeout(timer);
+                        if (res.body && typeof res.body.cancel === 'function') {
+                            res.body.cancel().catch(function () {});
+                        }
+                        return res.ok;
+                    }).catch(function () {
+                        if (timer) clearTimeout(timer);
+                        return false;
                     });
-                    clearTimeout(timer);
-                    if (res.body && typeof res.body.cancel === 'function') {
-                        res.body.cancel().catch(function () {});
-                    }
-                    return res.ok;
                 } catch (_) {
-                    clearTimeout(timer);
-                    return false;
+                    if (timer) clearTimeout(timer);
+                    return Promise.resolve(false);
                 }
             }
 
-            async function resolveWorkingCdn(core, preference) {
+            function resolveWorkingCdn(core, preference) {
                 const mirrors = getOrderedCdnMirrors(preference);
                 const wasmPrefix = CORE_TO_WASM_PREFIX[core] || core;
-                for (let i = 0; i < mirrors.length; i++) {
-                    const base = mirrors[i];
-                    const hasEngine = await probeCorsAsset(base + 'emulator.min.js', 4000);
-                    if (!hasEngine) continue;
 
-                    if (core === '3ds') {
-                        const hasAzahar = await probeCorsAsset(base + 'cores/' + wasmPrefix + '-wasm.data', 4500);
-                        if (hasAzahar) return base;
-                    } else {
-                        const hasLegacyCore = await probeCorsAsset(base + 'cores/' + wasmPrefix + '-legacy-wasm.data', 4500);
-                        if (hasLegacyCore) return base;
-                        const hasModernCore = await probeCorsAsset(base + 'cores/' + wasmPrefix + '-wasm.data', 4500);
-                        if (hasModernCore) return base;
+                function checkMirror(i) {
+                    if (i >= mirrors.length) {
+                        return Promise.resolve(mirrors[0]);
                     }
+                    const base = mirrors[i];
+                    return probeCorsAsset(base + 'emulator.min.js', 4000).then(function (hasEngine) {
+                        if (!hasEngine) return checkMirror(i + 1);
+                        return probeCorsAsset(base + 'cores/' + wasmPrefix + '-wasm.data', 4500).then(function (hasWebgl2Core) {
+                            if (hasWebgl2Core) return base;
+                            return probeCorsAsset(base + 'cores/' + wasmPrefix + '-legacy-wasm.data', 4500).then(function (hasLegacyCore) {
+                                if (hasLegacyCore) return base;
+                                return checkMirror(i + 1);
+                            });
+                        });
+                    });
                 }
-                return mirrors[0];
+
+                return checkMirror(0);
             }
 
-            // Inject Sandbox & CDN Failover Shim into Standalone HTML Files
+            // Inject Sandbox Storage/WakeLock & CDN Failover Shim into HTML Files
             function injectHtmlCompatibilityShim(rawHtml) {
                 const shimCode = [
                     '<' + 'script>',
@@ -1335,8 +1460,9 @@
                 ].join('');
 
                 let patched = rawHtml.replace(/https?:\/\/cdn\.emulatorjs\.org\/stable\/data\//gi, CDN_UNPKG);
-                if (/<head[^>]*>/i.test(patched)) {
-                    patched = patched.replace(/<head[^>]*>/i, function (match) {
+                const headRegex = new RegExp('<head[^>]*>', 'i');
+                if (headRegex.test(patched)) {
+                    patched = patched.replace(headRegex, function (match) {
                         return match + '\n' + shimCode;
                     });
                 } else {
@@ -1345,7 +1471,7 @@
                 return patched;
             }
 
-            // Local ROM / ZIP / HTML Bundle Inspection
+            // Local ROM / ZIP / HTML Bundle Helpers
             function cleanupPreparedRomSource() {
                 if (preparedSource && preparedSource.blobUrl) {
                     try { URL.revokeObjectURL(preparedSource.blobUrl); } catch (_) {}
@@ -1365,115 +1491,22 @@
                 return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
             }
 
-            async function handleFileSelection(file) {
+            function handleFileSelection(file) {
                 cleanupPreparedRomSource();
                 launchLocalBtn.disabled = true;
-                launchLocalBtnText.textContent = 'Inspecting file...';
+                launchLocalBtnText.textContent = 'Inspecting...';
                 fileLabelPrimary.textContent = file.name;
-                fileLabelSecondary.textContent = formatBytes(file.size) + ' • Analyzing contents...';
+                fileLabelSecondary.textContent = formatBytes(file.size) + ' · inspecting';
 
                 const ext = getFileExtension(file.name);
 
-                try {
-                    if (ext === 'html' || ext === 'htm') {
-                        const rawHtml = await file.text();
-                        const patchedHtml = injectHtmlCompatibilityShim(rawHtml);
-                        const blob = new Blob([patchedHtml], { type: 'text/html;charset=utf-8' });
-                        const blobUrl = URL.createObjectURL(blob);
-                        preparedSource = {
-                            type: 'html-bundle',
-                            blobUrl: blobUrl,
-                            title: file.name
-                        };
-                        fileLabelSecondary.textContent = formatBytes(file.size) + ' • Standalone HTML Game Bundle';
-                        launchLocalBtnText.textContent = 'Launch HTML Bundle';
-                        launchLocalBtn.disabled = false;
-                        showToast('Ready to launch HTML game bundle.', 'success');
-                        return;
-                    }
+                function handleFileError(err) {
+                    const msg = (err && err.message) ? err.message : 'Unable to inspect file.';
+                    fileLabelSecondary.textContent = 'Error: ' + msg;
+                    showToast('File error: ' + msg, 'error');
+                }
 
-                    if (ext === 'zip' && typeof window.JSZip !== 'undefined') {
-                        const zip = await window.JSZip.loadAsync(file);
-                        const entries = [];
-                        zip.forEach(function (relativePath, zipEntry) {
-                            if (!zipEntry.dir && !relativePath.startsWith('__MACOSX/')) {
-                                entries.push({ path: relativePath, entry: zipEntry, ext: getFileExtension(relativePath) });
-                            }
-                        });
-
-                        // Check if ZIP contains an HTML game bundle
-                        const htmlEntries = entries.filter(function (item) {
-                            return item.ext === 'html' || item.ext === 'htm';
-                        });
-                        if (htmlEntries.length > 0 && entries.length <= 3) {
-                            htmlEntries.sort(function (a, b) {
-                                return ((b.entry._data && b.entry._data.uncompressedSize) || 0) - ((a.entry._data && a.entry._data.uncompressedSize) || 0);
-                            });
-                            const rawHtml = await htmlEntries[0].entry.async('string');
-                            const patchedHtml = injectHtmlCompatibilityShim(rawHtml);
-                            const blob = new Blob([patchedHtml], { type: 'text/html;charset=utf-8' });
-                            const blobUrl = URL.createObjectURL(blob);
-                            preparedSource = {
-                                type: 'html-bundle',
-                                blobUrl: blobUrl,
-                                title: htmlEntries[0].path
-                            };
-                            fileLabelSecondary.textContent = formatBytes(file.size) + ' • Extracted HTML Bundle (' + htmlEntries[0].path + ')';
-                            launchLocalBtnText.textContent = 'Launch HTML Bundle';
-                            launchLocalBtn.disabled = false;
-                            showToast('Extracted HTML bundle from ZIP archive.', 'success');
-                            return;
-                        }
-
-                        // Check for multi-track PS1 .cue/.bin inside ZIP (must keep ZIP intact)
-                        const hasCue = entries.some(function (item) { return item.ext === 'cue' || item.ext === 'm3u'; });
-                        if (hasCue) {
-                            selectCore('psx', true);
-                            const blobUrl = URL.createObjectURL(file);
-                            preparedSource = {
-                                type: 'rom',
-                                blobUrl: blobUrl,
-                                title: file.name
-                            };
-                            fileLabelSecondary.textContent = formatBytes(file.size) + ' • Multi-track PS1 Archive (.cue + .bin)';
-                            launchLocalBtnText.textContent = 'Start Emulation';
-                            launchLocalBtn.disabled = false;
-                            showToast('Detected multi-track PlayStation 1 archive.', 'success');
-                            return;
-                        }
-
-                        // Find single ROM inside ZIP (including .3ds, .cci, .cia, .gba, .nds, etc.)
-                        const romEntries = entries.filter(function (item) {
-                            return Boolean(EXTENSION_TO_CORE[item.ext]);
-                        });
-                        if (romEntries.length >= 1) {
-                            const primaryRom = romEntries[0];
-                            const detectedCore = EXTENSION_TO_CORE[primaryRom.ext];
-                            selectCore(detectedCore, true);
-
-                            const arrayBuffer = await primaryRom.entry.async('arraybuffer');
-                            const romBlob = new Blob([arrayBuffer], { type: 'application/octet-stream' });
-                            const blobUrl = URL.createObjectURL(romBlob);
-                            const cleanName = primaryRom.path.split('/').pop();
-
-                            preparedSource = {
-                                type: 'rom',
-                                blobUrl: blobUrl,
-                                title: cleanName,
-                                extractedBlob: romBlob,
-                                extractedName: cleanName
-                            };
-
-                            fileLabelSecondary.textContent = formatBytes(romBlob.size) + ' • Extracted ' + cleanName + ' (' + detectedCore.toUpperCase() + ')';
-                            launchLocalBtnText.textContent = 'Start Emulation';
-                            launchLocalBtn.disabled = false;
-                            if (downloadExtractedBtn) downloadExtractedBtn.classList.remove('hidden');
-                            showToast('Extracted ' + cleanName + ' (' + detectedCore.toUpperCase() + ').', 'success');
-                            return;
-                        }
-                    }
-
-                    // Standard ROM File
+                function loadStandardRom() {
                     if (EXTENSION_TO_CORE[ext]) {
                         selectCore(EXTENSION_TO_CORE[ext], true);
                     }
@@ -1483,30 +1516,133 @@
                         blobUrl: blobUrl,
                         title: file.name
                     };
-                    fileLabelSecondary.textContent = formatBytes(file.size) + ' • Ready (' + selectedCore.toUpperCase() + ')';
+                    fileLabelSecondary.textContent = formatBytes(file.size) + ' · ready (' + selectedCore.toUpperCase() + ')';
                     launchLocalBtnText.textContent = 'Start Emulation';
                     launchLocalBtn.disabled = false;
+                }
+
+                try {
+                    if (ext === 'html' || ext === 'htm') {
+                        file.text().then(function (rawHtml) {
+                            const patchedHtml = injectHtmlCompatibilityShim(rawHtml);
+                            const blob = new Blob([patchedHtml], { type: 'text/html;charset=utf-8' });
+                            const blobUrl = URL.createObjectURL(blob);
+                            preparedSource = {
+                                type: 'html-bundle',
+                                blobUrl: blobUrl,
+                                title: file.name
+                            };
+                            fileLabelSecondary.textContent = formatBytes(file.size) + ' · HTML bundle';
+                            launchLocalBtnText.textContent = 'Launch HTML Bundle';
+                            launchLocalBtn.disabled = false;
+                            showToast('Ready to launch HTML bundle.', 'success');
+                        }).catch(handleFileError);
+                        return;
+                    }
+
+                    if (ext === 'zip' && typeof window.JSZip !== 'undefined') {
+                        window.JSZip.loadAsync(file).then(function (zip) {
+                            const entries = [];
+                            zip.forEach(function (relativePath, zipEntry) {
+                                if (!zipEntry.dir && !relativePath.startsWith('__MACOSX/')) {
+                                    entries.push({ path: relativePath, entry: zipEntry, ext: getFileExtension(relativePath) });
+                                }
+                            });
+
+                            // Embedded HTML bundle inside a small ZIP
+                            const htmlEntries = entries.filter(function (item) {
+                                return item.ext === 'html' || item.ext === 'htm';
+                            });
+                            if (htmlEntries.length > 0 && entries.length <= 3) {
+                                htmlEntries.sort(function (a, b) {
+                                    return ((b.entry._data && b.entry._data.uncompressedSize) || 0) - ((a.entry._data && a.entry._data.uncompressedSize) || 0);
+                                });
+                                return htmlEntries[0].entry.async('string').then(function (rawHtml) {
+                                    const patchedHtml = injectHtmlCompatibilityShim(rawHtml);
+                                    const blob = new Blob([patchedHtml], { type: 'text/html;charset=utf-8' });
+                                    const blobUrl = URL.createObjectURL(blob);
+                                    preparedSource = {
+                                        type: 'html-bundle',
+                                        blobUrl: blobUrl,
+                                        title: htmlEntries[0].path
+                                    };
+                                    fileLabelSecondary.textContent = formatBytes(file.size) + ' · ' + htmlEntries[0].path;
+                                    launchLocalBtnText.textContent = 'Launch HTML Bundle';
+                                    launchLocalBtn.disabled = false;
+                                    showToast('Extracted HTML bundle from ZIP.', 'success');
+                                });
+                            }
+
+                            // Multi-track PS1 .cue/.m3u archive (keep ZIP intact)
+                            const hasCue = entries.some(function (item) { return item.ext === 'cue' || item.ext === 'm3u'; });
+                            if (hasCue) {
+                                selectCore('psx', true);
+                                const blobUrl = URL.createObjectURL(file);
+                                preparedSource = {
+                                    type: 'rom',
+                                    blobUrl: blobUrl,
+                                    title: file.name
+                                };
+                                fileLabelSecondary.textContent = formatBytes(file.size) + ' · PS1 multi-track archive';
+                                launchLocalBtnText.textContent = 'Start Emulation';
+                                launchLocalBtn.disabled = false;
+                                showToast('Detected multi-track PS1 archive.', 'success');
+                                return;
+                            }
+
+                            // Single ROM inside ZIP
+                            const romEntries = entries.filter(function (item) {
+                                return Boolean(EXTENSION_TO_CORE[item.ext]);
+                            });
+                            if (romEntries.length >= 1) {
+                                const primaryRom = romEntries[0];
+                                const detectedCore = EXTENSION_TO_CORE[primaryRom.ext];
+                                selectCore(detectedCore, true);
+
+                                return primaryRom.entry.async('arraybuffer').then(function (arrayBuffer) {
+                                    const romBlob = new Blob([arrayBuffer], { type: 'application/octet-stream' });
+                                    const blobUrl = URL.createObjectURL(romBlob);
+                                    const cleanName = primaryRom.path.split('/').pop();
+
+                                    preparedSource = {
+                                        type: 'rom',
+                                        blobUrl: blobUrl,
+                                        title: cleanName,
+                                        extractedBlob: romBlob,
+                                        extractedName: cleanName
+                                    };
+
+                                    fileLabelSecondary.textContent = formatBytes(romBlob.size) + ' · ' + cleanName + ' (' + detectedCore.toUpperCase() + ')';
+                                    launchLocalBtnText.textContent = 'Start Emulation';
+                                    launchLocalBtn.disabled = false;
+                                    if (downloadExtractedBtn) downloadExtractedBtn.classList.remove('hidden');
+                                    showToast('Extracted ' + cleanName + ' (' + detectedCore.toUpperCase() + ').', 'success');
+                                });
+                            }
+
+                            loadStandardRom();
+                        }).catch(handleFileError);
+                        return;
+                    }
+
+                    loadStandardRom();
                 } catch (err) {
-                    const msg = (err && err.message) ? err.message : 'Unable to inspect file.';
-                    fileLabelSecondary.textContent = 'Error: ' + msg;
-                    showToast('File error: ' + msg, 'error');
+                    handleFileError(err);
                 }
             }
 
             if (dropZone && romFileInput) {
-                dropZone.addEventListener('click', function () {
-                    romFileInput.click();
-                });
+                dropZone.addEventListener('click', function () { romFileInput.click(); });
                 dropZone.addEventListener('dragover', function (e) {
                     e.preventDefault();
-                    dropZone.classList.add('border-indigo-500', 'bg-indigo-500/5');
+                    dropZone.classList.add('border-neutral-300');
                 });
                 dropZone.addEventListener('dragleave', function () {
-                    dropZone.classList.remove('border-indigo-500', 'bg-indigo-500/5');
+                    dropZone.classList.remove('border-neutral-300');
                 });
                 dropZone.addEventListener('drop', function (e) {
                     e.preventDefault();
-                    dropZone.classList.remove('border-indigo-500', 'bg-indigo-500/5');
+                    dropZone.classList.remove('border-neutral-300');
                     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
                     if (file) handleFileSelection(file);
                 });
@@ -1531,11 +1667,11 @@
                     a.click();
                     document.body.removeChild(a);
                     setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
-                    showToast('Saved clean ROM: ' + safeName, 'success');
+                    showToast('Saved ' + safeName, 'success');
                 });
             }
 
-            // Cleanup Previous EmulatorJS Instance & Injected Scripts
+            // Cleanup Previous EmulatorJS Instance & Dynamic Assets
             function cleanupPreviousEmulatorAssets() {
                 try {
                     if (window.EJS_emulator && typeof window.EJS_emulator.pause === 'function') {
@@ -1563,25 +1699,43 @@
                     node.remove();
                 });
 
-                if (gameContainer) {
-                    gameContainer.innerHTML = '';
-                }
+                if (gameContainer) gameContainer.innerHTML = '';
                 if (htmlBundleFrame) {
                     htmlBundleFrame.src = 'about:blank';
                     htmlBundleFrame.classList.add('hidden');
                 }
             }
 
-            // Boot EmulatorJS or Bundled HTML Game (with Multi-Mirror Retry for GitHub Pages & Vercel)
-            async function bootEmulator(gameUrl, core, gameTitle) {
+            function injectEmulatorLoader(mirrors, idx, launchToken) {
+                if (launchToken !== activeLaunchToken) return;
+                if (idx >= mirrors.length) {
+                    showToast('Failed to load EmulatorJS engine from CDN mirrors.', 'error');
+                    return;
+                }
+                const workingCdn = mirrors[idx];
+                window.EJS_pathtodata = workingCdn;
+                const loaderScript = document.createElement('script');
+                loaderScript.src = workingCdn + 'loader.js';
+                loaderScript.setAttribute('data-ejs-dynamic', 'true');
+                loaderScript.onerror = function () {
+                    loaderScript.remove();
+                    injectEmulatorLoader(mirrors, idx + 1, launchToken);
+                };
+                document.body.appendChild(loaderScript);
+            }
+
+            // Boot EmulatorJS with Multi-Mirror CDN Retry
+            function bootEmulator(gameUrl, core, gameTitle) {
                 if (core === '3ds') {
                     const testCanvas = document.createElement('canvas');
                     const gl2 = testCanvas.getContext('webgl2');
                     if (!gl2) {
-                        showToast('WebGL 2 is required for Nintendo 3DS emulation. Please enable hardware acceleration.', 'warn');
+                        showToast('WebGL 2 is required for Nintendo 3DS emulation. Enable hardware acceleration.', 'warn');
                     }
                 }
 
+                const launchToken = ++activeLaunchToken;
+                setMeteorShowerVisible(false);
                 cleanupPreviousEmulatorAssets();
                 hideAllPageViews();
                 setFooterVisible(false);
@@ -1599,49 +1753,39 @@
                 }
 
                 const preference = cdnSelect ? cdnSelect.value : 'auto';
-                const mirrors = getOrderedCdnMirrors(preference);
-                const workingCdn = await resolveWorkingCdn(core, preference);
-                const orderedCandidates = [workingCdn].concat(mirrors.filter(function (m) { return m !== workingCdn; }));
+                const orderedMirrors = getOrderedCdnMirrors(preference);
 
-                const resolvedGameUrl = resolveDeploymentAssetUrl(gameUrl);
-                const rawBiosUrl = getActiveBiosUrl();
-                const resolvedBiosUrl = rawBiosUrl ? resolveDeploymentAssetUrl(rawBiosUrl) : '';
+                resolveWorkingCdn(core, preference).then(function (workingCdn) {
+                    if (launchToken !== activeLaunchToken) return;
 
-                function attemptLoaderFromMirrors(index) {
-                    if (index >= orderedCandidates.length) {
-                        showToast('Failed to load EmulatorJS engine from all CDN mirrors. Check your network connection.', 'error');
-                        return;
-                    }
+                    const retryOrder = [workingCdn].concat(orderedMirrors.filter(function (m) { return m !== workingCdn; }));
+                    const biosUrl = getActiveBiosUrl();
 
-                    const cdnBase = orderedCandidates[index];
                     window.EJS_player = '#ejs-target';
                     window.EJS_core = core;
                     window.EJS_gameName = gameTitle || 'Game';
-                    window.EJS_gameUrl = resolvedGameUrl;
-                    window.EJS_pathtodata = cdnBase;
+                    window.EJS_gameUrl = gameUrl;
+                    window.EJS_pathtodata = workingCdn;
                     window.EJS_startOnLoaded = true;
                     window.EJS_threads = false;
-                    window.EJS_color = '#4f46e5';
-                    if (resolvedBiosUrl) {
-                        window.EJS_biosUrl = resolvedBiosUrl;
+                    window.EJS_color = '#404040';
+                    if (biosUrl) {
+                        window.EJS_biosUrl = biosUrl;
                     } else {
                         try { delete window.EJS_biosUrl; } catch (_) { window.EJS_biosUrl = undefined; }
                     }
 
-                    const loaderScript = document.createElement('script');
-                    loaderScript.src = cdnBase + 'loader.js';
-                    loaderScript.setAttribute('data-ejs-dynamic', 'true');
-                    loaderScript.onerror = function () {
-                        loaderScript.remove();
-                        attemptLoaderFromMirrors(index + 1);
-                    };
-                    document.body.appendChild(loaderScript);
-                }
-
-                attemptLoaderFromMirrors(0);
+                    injectEmulatorLoader(retryOrder, 0, launchToken);
+                }).catch(function () {
+                    if (launchToken !== activeLaunchToken) return;
+                    showToast('Failed to contact EmulatorJS CDN mirrors.', 'error');
+                });
             }
 
+            // Boot Bundled HTML Game inside ROM Launcher Player
             function bootHtmlBundle(blobUrl, title) {
+                ++activeLaunchToken;
+                setMeteorShowerVisible(false);
                 cleanupPreviousEmulatorAssets();
                 hideAllPageViews();
                 setFooterVisible(false);
@@ -1670,9 +1814,10 @@
                 });
             }
 
-            // Change ROM Button (Closes & unloads opened file completely)
+            // Change ROM (Closes and unloads the opened file completely)
             if (resetLauncherBtn) {
                 resetLauncherBtn.addEventListener('click', function () {
+                    ++activeLaunchToken;
                     if (getFullscreenElement()) {
                         try {
                             if (document.exitFullscreen) document.exitFullscreen();
@@ -1683,12 +1828,8 @@
                     cleanupPreparedRomSource();
 
                     if (romFileInput) romFileInput.value = '';
-                    if (fileLabelPrimary) {
-                        fileLabelPrimary.textContent = 'Tap to choose your ROM, 3DS game, PS1 disc, or .zip file, or drag and drop it here';
-                    }
-                    if (fileLabelSecondary) {
-                        fileLabelSecondary.textContent = 'Supports .gb, .gbc, .gba, .nds, .3ds (.cci, .cia, .cxi), .z64, .sfc, PS1 (.chd, .bin, .cue, .iso, .pbp), .zip archives, and .html bundles';
-                    }
+                    if (fileLabelPrimary) fileLabelPrimary.textContent = 'Choose a file or drag and drop it here';
+                    if (fileLabelSecondary) fileLabelSecondary.textContent = '.gb .gbc .gba .nds .3ds .z64 .sfc .chd .bin .cue .iso .pbp .zip .html';
                     if (launchLocalBtn) launchLocalBtn.disabled = true;
                     if (launchLocalBtnText) launchLocalBtnText.textContent = 'Start Emulation';
 
@@ -1696,7 +1837,7 @@
                 });
             }
 
-            // Hosted URL Launch & GitHub Pages / Vercel HTML Generator
+            // Configured HTML Snippet Generator
             function buildConfiguredHtmlSnippet() {
                 const rawUrl = romUrlInput ? romUrlInput.value.trim() : '';
                 const gameUrl = normalizeGitHubRomUrl(rawUrl) || 'roms/game.gba';
@@ -1710,7 +1851,7 @@
                     '<head>',
                     '  <meta charset="UTF-8">',
                     '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
-                    '  <title>Web Console Player</title>',
+                    '  <title>Console Player</title>',
                     '  <style>html,body,#game{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}</style>',
                     '</head>',
                     '<body>',
@@ -1721,7 +1862,7 @@
                     '    window.EJS_gameUrl = ' + JSON.stringify(gameUrl) + ';',
                     '    window.EJS_startOnLoaded = true;',
                     '    window.EJS_threads = false;',
-                    '    window.EJS_color = "#4f46e5";'
+                    '    window.EJS_color = "#404040";'
                 ];
 
                 if (biosUrl) {
@@ -1746,9 +1887,7 @@
             }
 
             function updateCodePreview() {
-                if (codePreview) {
-                    codePreview.textContent = buildConfiguredHtmlSnippet();
-                }
+                if (codePreview) codePreview.textContent = buildConfiguredHtmlSnippet();
             }
 
             if (romUrlInput) romUrlInput.addEventListener('input', updateCodePreview);
@@ -1758,11 +1897,11 @@
                 launchUrlBtn.addEventListener('click', function () {
                     const raw = romUrlInput ? romUrlInput.value.trim() : '';
                     if (!raw) {
-                        showToast('Please enter a ROM URL or relative path first.', 'warn');
+                        showToast('Enter a ROM URL or relative path first.', 'warn');
                         return;
                     }
                     if (/drive\.google\.com/i.test(raw)) {
-                        showToast('Google Drive blocks direct browser CORS fetches. Download the file first and use Load Local ROM File.', 'warn');
+                        showToast('Google Drive blocks direct CORS fetches. Download the file and use Local File.', 'warn');
                         return;
                     }
                     const resolvedUrl = resolveDeploymentAssetUrl(raw);
@@ -1777,13 +1916,13 @@
 
             if (copyCodeBtn) {
                 copyCodeBtn.addEventListener('click', function () {
-                    copyTextToClipboard(buildConfiguredHtmlSnippet(), 'Copied GitHub Pages / Vercel HTML snippet!');
+                    copyTextToClipboard(buildConfiguredHtmlSnippet(), 'Copied HTML snippet.');
                 });
             }
 
-            // =========================================================================
-            // HTML Launcher (Standalone .html & Zipped Web Projects)
-            // =========================================================================
+            // =================================================================
+            // HTML Launcher (.html, .htm, and zipped web projects)
+            // =================================================================
             const MIME_BY_EXT = {
                 html: 'text/html',
                 htm: 'text/html',
@@ -1810,11 +1949,15 @@
                 data: 'application/octet-stream'
             };
 
-            function cleanupHtmlRunnerState() {
+            function invalidateActiveHtmlBlob() {
                 if (activeHtmlRunnerBlobUrl) {
                     try { URL.revokeObjectURL(activeHtmlRunnerBlobUrl); } catch (_) {}
                     activeHtmlRunnerBlobUrl = null;
                 }
+            }
+
+            function cleanupHtmlRunnerState() {
+                invalidateActiveHtmlBlob();
                 if (preparedHtmlRunner && Array.isArray(preparedHtmlRunner.assetBlobUrls)) {
                     preparedHtmlRunner.assetBlobUrls.forEach(function (u) {
                         try { URL.revokeObjectURL(u); } catch (_) {}
@@ -1842,9 +1985,10 @@
             function rewriteHtmlAssetReferences(htmlText, entryPath, assetMap) {
                 const lastSlash = entryPath.lastIndexOf('/');
                 const baseDir = lastSlash >= 0 ? entryPath.slice(0, lastSlash) : '';
+                const attrRegex = new RegExp('(\\b(?:src|href)\\s*=\\s*)([\\x22\\x27])([^\\x22\\x27]+)\\2', 'gi');
+                const cssUrlRegex = new RegExp('url\\(\\s*([\\x22\\x27]?)([^\\x22\\x27)]+)\\1\\s*\\)', 'gi');
 
-                // Rewrite src="..." and href="..." attributes
-                let rewritten = htmlText.replace(/(\b(?:src|href)\s*=\s*)(["'])([^"']+)\2/gi, function (match, prefix, quote, rawTarget) {
+                let rewritten = htmlText.replace(attrRegex, function (match, prefix, quote, rawTarget) {
                     const trimmed = rawTarget.trim();
                     if (!trimmed || /^(?:https?:|data:|blob:|mailto:|tel:|javascript:|#)/i.test(trimmed)) {
                         return match;
@@ -1856,8 +2000,7 @@
                     return match;
                 });
 
-                // Rewrite CSS url(...) references
-                rewritten = rewritten.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, function (match, quote, rawTarget) {
+                rewritten = rewritten.replace(cssUrlRegex, function (match, quote, rawTarget) {
                     const trimmed = rawTarget.trim();
                     if (!trimmed || /^(?:https?:|data:|blob:|#)/i.test(trimmed)) {
                         return match;
@@ -1874,10 +2017,7 @@
 
             function buildPreparedHtmlBlobUrl(entryIndex) {
                 if (!preparedHtmlRunner) return '';
-                if (activeHtmlRunnerBlobUrl) {
-                    try { URL.revokeObjectURL(activeHtmlRunnerBlobUrl); } catch (_) {}
-                    activeHtmlRunnerBlobUrl = null;
-                }
+                invalidateActiveHtmlBlob();
 
                 const applyShim = htmlRunnerShimCheckbox ? htmlRunnerShimCheckbox.checked : true;
                 let htmlSource = '';
@@ -1899,128 +2039,137 @@
                 return activeHtmlRunnerBlobUrl;
             }
 
-            async function handleHtmlRunnerFile(file) {
+            function handleHtmlRunnerFile(file) {
                 cleanupHtmlRunnerState();
                 if (launchHtmlRunnerBtn) launchHtmlRunnerBtn.disabled = true;
                 if (openHtmlNewtabBtn) openHtmlNewtabBtn.disabled = true;
                 if (zipHtmlEntryContainer) zipHtmlEntryContainer.classList.add('hidden');
 
                 htmlFileLabelPrimary.textContent = file.name;
-                htmlFileLabelSecondary.textContent = formatBytes(file.size) + ' • Preparing HTML file...';
+                htmlFileLabelSecondary.textContent = formatBytes(file.size) + ' · preparing';
 
                 const ext = getFileExtension(file.name);
 
-                try {
-                    if (ext === 'zip') {
-                        if (typeof window.JSZip === 'undefined') {
-                            throw new Error('JSZip library is still loading. Please try again in a moment.');
-                        }
-                        const zip = await window.JSZip.loadAsync(file);
-                        const htmlEntries = [];
-                        const assetMap = Object.create(null);
-                        const assetBlobUrls = [];
-                        const allFiles = [];
-
-                        zip.forEach(function (relativePath, zipEntry) {
-                            if (!zipEntry.dir && !relativePath.startsWith('__MACOSX/')) {
-                                allFiles.push({ path: relativePath, entry: zipEntry, ext: getFileExtension(relativePath) });
-                            }
-                        });
-
-                        for (let i = 0; i < allFiles.length; i++) {
-                            const item = allFiles[i];
-                            if (item.ext === 'html' || item.ext === 'htm') {
-                                const text = await item.entry.async('string');
-                                htmlEntries.push({
-                                    path: item.path,
-                                    rawHtml: text,
-                                    size: text.length
-                                });
-                            } else {
-                                const buf = await item.entry.async('arraybuffer');
-                                const mime = MIME_BY_EXT[item.ext] || 'application/octet-stream';
-                                const blobUrl = URL.createObjectURL(new Blob([buf], { type: mime }));
-                                assetMap[item.path] = blobUrl;
-                                assetBlobUrls.push(blobUrl);
-                            }
-                        }
-
-                        if (htmlEntries.length === 0) {
-                            assetBlobUrls.forEach(function (u) { URL.revokeObjectURL(u); });
-                            throw new Error('No .html or .htm file found inside this .zip archive.');
-                        }
-
-                        // Prefer root index.html or largest HTML bundle
-                        htmlEntries.sort(function (a, b) {
-                            const aIsIndex = /(?:^|\/)index\.html?$/i.test(a.path) ? 1 : 0;
-                            const bIsIndex = /(?:^|\/)index\.html?$/i.test(b.path) ? 1 : 0;
-                            if (aIsIndex !== bIsIndex) return bIsIndex - aIsIndex;
-                            return b.size - a.size;
-                        });
-
-                        preparedHtmlRunner = {
-                            kind: 'zip',
-                            archiveName: file.name,
-                            htmlEntries: htmlEntries,
-                            assetMap: assetMap,
-                            assetBlobUrls: assetBlobUrls
-                        };
-
-                        if (zipHtmlEntrySelect && zipHtmlEntryContainer) {
-                            zipHtmlEntrySelect.innerHTML = '';
-                            htmlEntries.forEach(function (entry, idx) {
-                                const opt = document.createElement('option');
-                                opt.value = String(idx);
-                                opt.textContent = entry.path;
-                                zipHtmlEntrySelect.appendChild(opt);
-                            });
-                            zipHtmlEntryContainer.classList.remove('hidden');
-                            if (zipHtmlAssetBadge) {
-                                zipHtmlAssetBadge.textContent = htmlEntries.length + ' HTML • ' + assetBlobUrls.length + ' Assets';
-                            }
-                        }
-
-                        htmlFileLabelSecondary.textContent = formatBytes(file.size) + ' • ZIP archive ready (' + htmlEntries[0].path + ')';
-                        if (launchHtmlRunnerBtn) launchHtmlRunnerBtn.disabled = false;
-                        if (openHtmlNewtabBtn) openHtmlNewtabBtn.disabled = false;
-                        showToast('Loaded zipped HTML project (' + htmlEntries[0].path + ').', 'success');
-                        return;
-                    }
-
-                    // Single .html / .htm file
-                    const rawHtml = await file.text();
-                    preparedHtmlRunner = {
-                        kind: 'single',
-                        fileName: file.name,
-                        rawHtml: rawHtml,
-                        assetBlobUrls: []
-                    };
-
-                    htmlFileLabelSecondary.textContent = formatBytes(file.size) + ' • Ready to launch';
-                    if (launchHtmlRunnerBtn) launchHtmlRunnerBtn.disabled = false;
-                    if (openHtmlNewtabBtn) openHtmlNewtabBtn.disabled = false;
-                    showToast('HTML file ready: ' + file.name, 'success');
-                } catch (err) {
+                function handleHtmlError(err) {
                     const msg = (err && err.message) ? err.message : 'Could not load HTML file.';
                     htmlFileLabelSecondary.textContent = 'Error: ' + msg;
                     showToast(msg, 'error');
                 }
+
+                try {
+                    if (ext === 'zip') {
+                        if (typeof window.JSZip === 'undefined') {
+                            throw new Error('JSZip is still loading. Try again in a moment.');
+                        }
+                        window.JSZip.loadAsync(file).then(function (zip) {
+                            const htmlEntries = [];
+                            const assetMap = Object.create(null);
+                            const assetBlobUrls = [];
+                            const allFiles = [];
+
+                            zip.forEach(function (relativePath, zipEntry) {
+                                if (!zipEntry.dir && !relativePath.startsWith('__MACOSX/')) {
+                                    allFiles.push({ path: relativePath, entry: zipEntry, ext: getFileExtension(relativePath) });
+                                }
+                            });
+
+                            function processNextFile(i) {
+                                if (i >= allFiles.length) {
+                                    if (htmlEntries.length === 0) {
+                                        assetBlobUrls.forEach(function (u) { URL.revokeObjectURL(u); });
+                                        throw new Error('No .html or .htm file found in this .zip archive.');
+                                    }
+
+                                    htmlEntries.sort(function (a, b) {
+                                        const aIsIndex = /(?:^|\/)index\.html?$/i.test(a.path) ? 1 : 0;
+                                        const bIsIndex = /(?:^|\/)index\.html?$/i.test(b.path) ? 1 : 0;
+                                        if (aIsIndex !== bIsIndex) return bIsIndex - aIsIndex;
+                                        return b.size - a.size;
+                                    });
+
+                                    preparedHtmlRunner = {
+                                        kind: 'zip',
+                                        archiveName: file.name,
+                                        htmlEntries: htmlEntries,
+                                        assetMap: assetMap,
+                                        assetBlobUrls: assetBlobUrls
+                                    };
+
+                                    if (zipHtmlEntrySelect && zipHtmlEntryContainer) {
+                                        zipHtmlEntrySelect.innerHTML = '';
+                                        htmlEntries.forEach(function (entry, idx) {
+                                            const opt = document.createElement('option');
+                                            opt.value = String(idx);
+                                            opt.textContent = entry.path;
+                                            zipHtmlEntrySelect.appendChild(opt);
+                                        });
+                                        zipHtmlEntryContainer.classList.remove('hidden');
+                                        if (zipHtmlAssetBadge) {
+                                            zipHtmlAssetBadge.textContent = htmlEntries.length + ' html · ' + assetBlobUrls.length + ' assets';
+                                        }
+                                    }
+
+                                    htmlFileLabelSecondary.textContent = formatBytes(file.size) + ' · ' + htmlEntries[0].path;
+                                    if (launchHtmlRunnerBtn) launchHtmlRunnerBtn.disabled = false;
+                                    if (openHtmlNewtabBtn) openHtmlNewtabBtn.disabled = false;
+                                    showToast('Loaded ZIP project (' + htmlEntries[0].path + ').', 'success');
+                                    return Promise.resolve();
+                                }
+
+                                const item = allFiles[i];
+                                if (item.ext === 'html' || item.ext === 'htm') {
+                                    return item.entry.async('string').then(function (text) {
+                                        htmlEntries.push({ path: item.path, rawHtml: text, size: text.length });
+                                        return processNextFile(i + 1);
+                                    });
+                                }
+                                return item.entry.async('arraybuffer').then(function (buf) {
+                                    const mime = MIME_BY_EXT[item.ext] || 'application/octet-stream';
+                                    const blobUrl = URL.createObjectURL(new Blob([buf], { type: mime }));
+                                    assetMap[item.path] = blobUrl;
+                                    assetBlobUrls.push(blobUrl);
+                                    return processNextFile(i + 1);
+                                });
+                            }
+
+                            return processNextFile(0);
+                        }).catch(handleHtmlError);
+                        return;
+                    }
+
+                    file.text().then(function (rawHtml) {
+                        preparedHtmlRunner = {
+                            kind: 'single',
+                            fileName: file.name,
+                            rawHtml: rawHtml,
+                            assetBlobUrls: []
+                        };
+
+                        htmlFileLabelSecondary.textContent = formatBytes(file.size) + ' · ready';
+                        if (launchHtmlRunnerBtn) launchHtmlRunnerBtn.disabled = false;
+                        if (openHtmlNewtabBtn) openHtmlNewtabBtn.disabled = false;
+                        showToast('Ready: ' + file.name, 'success');
+                    }).catch(handleHtmlError);
+                } catch (err) {
+                    handleHtmlError(err);
+                }
             }
 
+            if (zipHtmlEntrySelect) zipHtmlEntrySelect.addEventListener('change', invalidateActiveHtmlBlob);
+            if (htmlRunnerShimCheckbox) htmlRunnerShimCheckbox.addEventListener('change', invalidateActiveHtmlBlob);
+
             if (htmlDropZone && htmlFileInput) {
-                htmlDropZone.addEventListener('click', function () {
-                    htmlFileInput.click();
-                });
+                htmlDropZone.addEventListener('click', function () { htmlFileInput.click(); });
                 htmlDropZone.addEventListener('dragover', function (e) {
                     e.preventDefault();
-                    htmlDropZone.classList.add('border-blue-500', 'bg-blue-500/5');
+                    htmlDropZone.classList.add('border-neutral-300');
                 });
                 htmlDropZone.addEventListener('dragleave', function () {
-                    htmlDropZone.classList.remove('border-blue-500', 'bg-blue-500/5');
+                    htmlDropZone.classList.remove('border-neutral-300');
                 });
                 htmlDropZone.addEventListener('drop', function (e) {
                     e.preventDefault();
-                    htmlDropZone.classList.remove('border-blue-500', 'bg-blue-500/5');
+                    htmlDropZone.classList.remove('border-neutral-300');
                     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
                     if (file) handleHtmlRunnerFile(file);
                 });
@@ -2046,6 +2195,7 @@
                 const blobUrl = buildPreparedHtmlBlobUrl(entryIdx);
                 if (!blobUrl) return;
 
+                setMeteorShowerVisible(false);
                 hideAllPageViews();
                 setFooterVisible(false);
 
@@ -2053,12 +2203,8 @@
                     htmlRunnerPlayerView.classList.remove('hidden');
                     htmlRunnerPlayerView.classList.add('flex');
                 }
-                if (activeHtmlRunnerTitle) {
-                    activeHtmlRunnerTitle.textContent = getSelectedHtmlTitle();
-                }
-                if (standaloneHtmlFrame) {
-                    standaloneHtmlFrame.src = blobUrl;
-                }
+                if (activeHtmlRunnerTitle) activeHtmlRunnerTitle.textContent = getSelectedHtmlTitle();
+                if (standaloneHtmlFrame) standaloneHtmlFrame.src = blobUrl;
             }
 
             function openPreparedHtmlInNewTab() {
@@ -2069,17 +2215,11 @@
                 window.open(blobUrl, '_blank', 'noopener,noreferrer');
             }
 
-            if (launchHtmlRunnerBtn) {
-                launchHtmlRunnerBtn.addEventListener('click', launchPreparedHtmlInPlayer);
-            }
-            if (openHtmlNewtabBtn) {
-                openHtmlNewtabBtn.addEventListener('click', openPreparedHtmlInNewTab);
-            }
-            if (htmlRunnerNewtabActiveBtn) {
-                htmlRunnerNewtabActiveBtn.addEventListener('click', openPreparedHtmlInNewTab);
-            }
+            if (launchHtmlRunnerBtn) launchHtmlRunnerBtn.addEventListener('click', launchPreparedHtmlInPlayer);
+            if (openHtmlNewtabBtn) openHtmlNewtabBtn.addEventListener('click', openPreparedHtmlInNewTab);
+            if (htmlRunnerNewtabActiveBtn) htmlRunnerNewtabActiveBtn.addEventListener('click', openPreparedHtmlInNewTab);
 
-            // Change HTML Button (Closes & unloads opened HTML/ZIP file completely)
+            // Change HTML (Closes and unloads the opened file completely)
             if (resetHtmlRunnerBtn) {
                 resetHtmlRunnerBtn.addEventListener('click', function () {
                     if (getFullscreenElement()) {
@@ -2088,20 +2228,14 @@
                             else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
                         } catch (_) {}
                     }
-                    if (standaloneHtmlFrame) {
-                        standaloneHtmlFrame.src = 'about:blank';
-                    }
+                    if (standaloneHtmlFrame) standaloneHtmlFrame.src = 'about:blank';
                     cleanupHtmlRunnerState();
 
                     if (htmlFileInput) htmlFileInput.value = '';
                     if (zipHtmlEntrySelect) zipHtmlEntrySelect.innerHTML = '';
                     if (zipHtmlEntryContainer) zipHtmlEntryContainer.classList.add('hidden');
-                    if (htmlFileLabelPrimary) {
-                        htmlFileLabelPrimary.textContent = 'Tap to choose an HTML or .zip file, or drag and drop it here';
-                    }
-                    if (htmlFileLabelSecondary) {
-                        htmlFileLabelSecondary.textContent = 'Supports .html, .htm, and .zip archives containing HTML pages or web projects';
-                    }
+                    if (htmlFileLabelPrimary) htmlFileLabelPrimary.textContent = 'Choose an HTML or .zip file, or drag and drop it here';
+                    if (htmlFileLabelSecondary) htmlFileLabelSecondary.textContent = '.html .htm .zip';
                     if (launchHtmlRunnerBtn) launchHtmlRunnerBtn.disabled = true;
                     if (openHtmlNewtabBtn) openHtmlNewtabBtn.disabled = true;
 
@@ -2109,9 +2243,9 @@
                 });
             }
 
-            // =========================================================================
-            // Dynamic Subdomain Project Opener (<subdomain>.squeezebenz.shop)
-            // =========================================================================
+            // =================================================================
+            // Project Opener (<subdomain>.squeezebenz.shop)
+            // =================================================================
             function sanitizeSubdomain(raw) {
                 if (!raw) return '';
                 let cleaned = raw.trim().toLowerCase();
@@ -2133,6 +2267,9 @@
 
                 if (subdomainPreviewUrl) {
                     subdomainPreviewUrl.textContent = url || 'https://<subdomain>.' + PROJECT_BASE_DOMAIN;
+                    subdomainPreviewUrl.className = hasUrl
+                        ? 'font-mono text-xs text-neutral-100 truncate min-w-0'
+                        : 'font-mono text-xs text-neutral-500 truncate min-w-0';
                 }
                 if (copySubdomainUrlBtn) copySubdomainUrlBtn.disabled = !hasUrl;
                 if (openSubdomainNewtabBtn) openSubdomainNewtabBtn.disabled = !hasUrl;
@@ -2145,9 +2282,7 @@
                     if (e.key === 'Enter') {
                         e.preventDefault();
                         const url = buildSubdomainUrl(subdomainInput.value);
-                        if (url) {
-                            window.open(url, '_blank', 'noopener,noreferrer');
-                        }
+                        if (url) window.open(url, '_blank', 'noopener,noreferrer');
                     }
                 });
             }
@@ -2162,9 +2297,7 @@
             if (openSubdomainNewtabBtn) {
                 openSubdomainNewtabBtn.addEventListener('click', function () {
                     const url = buildSubdomainUrl(subdomainInput ? subdomainInput.value : '');
-                    if (url) {
-                        window.open(url, '_blank', 'noopener,noreferrer');
-                    }
+                    if (url) window.open(url, '_blank', 'noopener,noreferrer');
                 });
             }
 
@@ -2173,6 +2306,7 @@
                     const url = buildSubdomainUrl(subdomainInput ? subdomainInput.value : '');
                     if (!url) return;
 
+                    setMeteorShowerVisible(false);
                     hideAllPageViews();
                     setFooterVisible(false);
 
@@ -2199,33 +2333,11 @@
                 });
             }
 
-            // Support optional ?rom=...&core=... deep links on GitHub Pages & Vercel
-            function checkUrlLaunchParams() {
-                try {
-                    const params = new URLSearchParams(window.location.search || '');
-                    const romParam = params.get('rom');
-                    const coreParam = (params.get('core') || '').toLowerCase();
-                    if (!romParam) return;
-
-                    if (romUrlInput) romUrlInput.value = romParam;
-                    const resolvedUrl = resolveDeploymentAssetUrl(romParam);
-                    const fileName = resolvedUrl.split('/').pop().split('?')[0] || 'Remote ROM';
-                    const ext = getFileExtension(fileName);
-
-                    if (coreParam && CORE_TO_WASM_PREFIX[coreParam]) {
-                        selectCore(coreParam, false);
-                    } else if (EXTENSION_TO_CORE[ext]) {
-                        selectCore(EXTENSION_TO_CORE[ext], true);
-                    }
-                    bootEmulator(resolvedUrl, selectedCore, fileName);
-                } catch (_) {}
-            }
-
-            // Initialize Initial UI State
+            // Initialize
+            resizeMeteorCanvas(true);
             updateCodePreview();
             updateSubdomainPreview();
-            syncRouteFromHash();
-            checkUrlLaunchParams();
+            syncRouteFromLocation();
         })();
     </script>
 </body>
